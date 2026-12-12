@@ -2761,21 +2761,34 @@ window.Call = (function () {
       U.$('#btnKey').addEventListener('click', () => { this.hangup(); setTimeout(() => U.$('#input').focus(), 260); });
 
       const talk = this.el.talk;
+      let holding = false;
+
       const down = e => {
-        e.preventDefault();
-        if (this.state === 'listening') return;
+        if (e.cancelable) e.preventDefault();
         if (!this.active || this.state === 'dialing') return;
+        if (holding || this.state === 'listening') return;
+        holding = true;
+        try { talk.setPointerCapture(e.pointerId); } catch (_) { }
         this.beginTalk();
       };
+
       const up = e => {
-        e.preventDefault();
-        if (this.state === 'listening') this.endTalk();
+        if (!holding && this.state !== 'listening') return;
+        if (e && e.cancelable) e.preventDefault();
+        holding = false;
+        this.endTalk();
       };
+
       talk.addEventListener('pointerdown', down);
       talk.addEventListener('pointerup', up);
       talk.addEventListener('pointercancel', up);
-      talk.addEventListener('pointerleave', e => { if (this.state === 'listening') up(e); });
+      talk.addEventListener('lostpointercapture', up);
+      // 手指滑出按钮、或系统吞掉事件时兜底
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+      window.addEventListener('blur', () => { if (holding) up(null); });
       talk.addEventListener('contextmenu', e => e.preventDefault());
+      this._release = up;
     },
 
     async start() {
@@ -2882,7 +2895,19 @@ window.Call = (function () {
     },
 
     endTalk() {
+      if (this.state === 'listening') this.caption('松手了，正在识别…');
       this.stopListen();
+      // 兜底：万一回调不来，2.5 秒后强制回到可说话状态
+      clearTimeout(this._endGuard);
+      this._endGuard = setTimeout(() => {
+        if (!this.active) return;
+        if (this.state === 'listening') {
+          this.state = 'connected';
+          this.render();
+          this.caption('这次没听到，再按住说一次');
+          if (this.auto) this.autoRestart();
+        }
+      }, 2500);
     },
 
     listen() {
@@ -4359,6 +4384,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 00:24";</script>
+<script>window.__BUILD__="12-13 01:13";</script>
 </body>
 </html>
