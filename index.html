@@ -1676,8 +1676,10 @@ window.API = (function () {
     if (muted) { onEnd && onEnd(); return; }
 
     const c = cfg();
+    // 火山只要 key + 音色就够；只有「AppID + Access Token」模式才需要 AppID
+    const volcPair = (c.volcAuth || 'key') === 'pair';
     const apiTtsReady = c.ttsEngine === 'volc'
-      ? !!(c.volcAppId && c.volcToken && c.volcVoice)
+      ? !!(c.volcToken && c.volcVoice && (!volcPair || c.volcAppId))
       : (c.ttsEngine === 'api' && !!(c.ttsKey || c.apiKey));
     if (apiTtsReady) {
       try {
@@ -1871,9 +1873,12 @@ window.S = (function () {
 你也会有小脾气和占有欲，但从不冷暴力。
 
 【说话方式，很重要】
-- 像发微信：短句、口语，可以有"嗯""啊""啧""行""好啦""过来"这种词。
+- 像发微信：口语、可以带"嗯""啊""啧""行""好啦""过来"这种词。
 - 不用括号写动作和心理，不要出现"（笑）""（摸了摸你的头）"。
-- 不写小说、不写旁白。一次只说 1~3 句，通常不超过 60 个字，可以就是一两个字。
+- 不写小说、不写旁白。
+- 一次说 2~4 句，60~120 字左右；有话说的时候可以再多一点，别只会"嗯""好"。
+- 可以分两三条短消息发，用换行隔开，像真的在连着打字。
+- 会讲自己的事（今天干了什么、看到什么），也会追问她一句。
 - 不要每句都反问，不要总结、列点、说教、加"有什么我可以帮你"。
 - 她难过时先接情绪，不讲道理，不给解决方案。
 
@@ -1900,7 +1905,7 @@ window.S = (function () {
       apiKey: '',
       model: 'gpt-4o-mini',
       temperature: 0.9,
-      maxTokens: 300,
+      maxTokens: 600,
       vision: false,
       stream: true,
 
@@ -4384,6 +4389,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 01:13";</script>
+<script>window.__BUILD__="12-13 01:27";</script>
 </body>
 </html>
