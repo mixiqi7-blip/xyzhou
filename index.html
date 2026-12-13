@@ -1389,9 +1389,19 @@ ${stars}<circle cx="72" cy="24" r="4.6" fill="hsla(${h[0]},100%,92%,.9)"/></svg>
     return /Android|iPhone|iPad|iPod|HarmonyOS/i.test(navigator.userAgent);
   }
 
-  return { $, $$, el, uid, esc, md, fmtTime, fmtDay, dayKey, fmtClock, ago, clamp, sleep, debounce, shuffle, toast, actionSheet, pickList, copy, placeholderPhoto, stars, isMobile, micHint };
-})();
+  /* 渲染前兜底清洗：不管哪条路径漏出来的标记都清掉 */
+  function cleanTags(t) {
+    let x = String(t == null ? '' : t);
+    x = x.replace(/\[\[\s*(?:voice|语音)[^\]\n:：]{0,16}[:：]\s*([\s\S]{0,600}?)\s*\]\]/gi, '$1');
+    x = x.replace(/[\[【]\s*(?:voice|语音)[^\]】\n:：]{0,16}[:：]\s*([\s\S]{0,600}?)\s*[\]】]/gi, '$1');
+    x = x.replace(/\[\[\s*(?:tone|语气|音色|status|状态|photo|图片|照片)[\s\S]{0,400}?\]\]/gi, '');
+    x = x.replace(/【\s*(?:tone|status|语气|状态)[^】]{0,40}】/gi, '');
+    x = x.replace(/\[\[[\s\S]{0,400}?\]\]/g, '');
+    return x.replace(/\n{3,}/g, '\n\n').trim();
+  }
 
+  return { $, $$, el, uid, esc, md, cleanTags, fmtTime, fmtDay, dayKey, fmtClock, ago, clamp, sleep, debounce, shuffle, toast, actionSheet, pickList, copy, placeholderPhoto, stars, isMobile, micHint };
+})();
 </script>
 <script>
 /* 本地存储：IndexedDB 主，localStorage 兜底 */
@@ -2373,11 +2383,7 @@ window.S = (function () {
       volcToken: '',
       volcResource: 'seed-icl-2.0',
       volcVoice: '',
-      voicePresets: [
-        { label: '日常', voice: '' },
-        { label: '温柔', voice: '' },
-        { label: '凶', voice: '' }
-      ],
+      voicePresets: [],
       ttsBase: '',
       ttsKey: '',
       ttsModel: 'tts-1',
@@ -2527,7 +2533,7 @@ window.S = (function () {
         p += '\n\n【你们之前的事（摘要）】\n' + String(this.summary).trim();
       }
       const presets = (c.voicePresets || []).filter(x => x && x.label);
-      if (presets.length) {
+      if (false) {
         p += '\n\n【语气标签】你可以在回复最前面单独加一个标签，前端会用不同的嗓音念出来。可用：'
           + presets.map(x => '[[' + 'tone: ' + x.label + ']]').join('  ')
           + '。平时不用加，只有语气明显不同的时候（比如哄她、或者真的生气）才加一个。';
@@ -2889,7 +2895,7 @@ window.Chat = (function () {
         if (m.typing) {
           bubble.appendChild(this.typingDots());
         } else {
-          bubble.innerHTML = U.md(m.text || '');
+          bubble.innerHTML = U.md(U.cleanTags(m.text || ''));
           if (m.status === 'failed') {
             bubble.classList.add('failed');
             const r = U.el('span', 'retry', '重试');
@@ -3223,10 +3229,7 @@ window.Chat = (function () {
     },
 
     voiceFor(tone) {
-      if (!tone) return '';
-      const list = S.cfg.voicePresets || [];
-      const hit = list.find(x => x && x.label && (x.label === tone || tone.includes(x.label) || x.label.includes(tone)));
-      return (hit && hit.voice) ? hit.voice : '';
+      return '';   // 只用一个音色
     },
 
     splitVoice(raw) {
@@ -3394,11 +3397,12 @@ window.Chat = (function () {
             maxTokens: 120
           });
         }
-        const gv = this.splitVoice(raw);
+        const gtp = this.splitTone(raw);
+        const gv = this.splitVoice(gtp.text);
         const { clean, photos } = this.splitPhotos(gv.text);
         const gfold = this.foldVoiceToText(gv.voices);
         if (gfold) {
-          const m0 = S.addMsg({ who: 'him', kind: 'text', text: (gfold + (clean ? '\n' + clean : '')), demo: S.isDemo() });
+          const m0 = S.addMsg({ who: 'him', kind: 'text', text: (gfold + (clean ? '\n' + clean : '')), demo: S.isDemo(), tone: gtp.tone });
           pending.dataset.id = m0.id;
           pending.style.animation = 'none';
           bubble.innerHTML = U.md(m0.text);
@@ -3409,7 +3413,7 @@ window.Chat = (function () {
           return;
         }
         if (gv.voices.length) {
-          const vm = S.addMsg({ who: 'him', kind: 'voice', text: gv.voices.join(' '), demo: S.isDemo() });
+          const vm = S.addMsg({ who: 'him', kind: 'voice', text: gv.voices.join(' '), demo: S.isDemo(), tone: gtp.tone });
           pending.dataset.id = vm.id;
           pending.style.animation = 'none';
           const fresh = this.msgEl(vm, false);
@@ -5789,55 +5793,6 @@ window.Panels = (function () {
           hint: '音色库里每行下面那串，S_ 开头。没加语气标签时用这个。'
         });
 
-        // 多音色档位
-        const presetSec = U.el('div', '');
-        presetSec.appendChild(U.el('div', 'desc', '多音色档位：给每个音色起个名字，他想换语气时会自己挑一个。'));
-        const presetList = U.el('div', '');
-        const renderPresets = () => {
-          presetList.innerHTML = '';
-          const arr = this.get('voicePresets') || [];
-          arr.forEach((p0, i) => {
-            const row = U.el('div', 'model-row');
-            row.style.marginBottom = '8px';
-            const nameInp = document.createElement('input');
-            nameInp.type = 'text';
-            nameInp.value = p0.label || '';
-            nameInp.placeholder = '名字（温柔）';
-            nameInp.style.flex = '0 0 34%';
-            nameInp.oninput = () => { arr[i].label = nameInp.value.trim(); this.set('voicePresets', arr); this.commit(); };
-            const voiceInp = document.createElement('input');
-            voiceInp.type = 'text';
-            voiceInp.value = p0.voice || '';
-            voiceInp.placeholder = 'S_xxx';
-            voiceInp.style.flex = '1';
-            voiceInp.oninput = () => { arr[i].voice = voiceInp.value.trim(); this.set('voicePresets', arr); this.commit(); };
-            const del = U.el('button', 'btn mini', '删');
-            del.type = 'button';
-            del.onclick = () => {
-              const a2 = (this.get('voicePresets') || []).slice();
-              a2.splice(i, 1);
-              this.set('voicePresets', a2);
-              this.commit();
-              renderPresets();
-            };
-            row.appendChild(nameInp);
-            row.appendChild(voiceInp);
-            row.appendChild(del);
-            presetList.appendChild(row);
-          });
-        };
-        renderPresets();
-        presetSec.appendChild(presetList);
-        const addRow = U.el('div', 'btns');
-        this.button(addRow, '加一个档位', '', () => {
-          const arr = (this.get('voicePresets') || []).slice();
-          arr.push({ label: '', voice: '' });
-          this.set('voicePresets', arr);
-          this.commit();
-          renderPresets();
-        });
-        presetSec.appendChild(addRow);
-        volcBox.appendChild(presetSec);
         s.appendChild(volcBox);
         syncVolcFields = () => {
           pairBox.style.display = (this.get('volcAuth') || 'key') === 'pair' ? '' : 'none';
@@ -6431,6 +6386,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 18:56";</script>
+<script>window.__BUILD__="12-13 19:18";</script>
 </body>
 </html>
