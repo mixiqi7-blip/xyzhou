@@ -715,6 +715,54 @@ select{
 
 .sheet h2 .ver{font-size:10.5px;font-weight:400;color:var(--dim);letter-spacing:.4px;margin-left:auto}
 
+/* 语音条 */
+.bubble.voice{
+  display:flex;flex-direction:column;align-items:stretch;gap:6px;
+  min-width:132px;padding:10px 14px;cursor:pointer;
+}
+.bubble.voice .vbar-row{display:flex;align-items:center;gap:9px}
+.bubble.voice .vtext{
+  font-size:12.5px;line-height:1.55;color:var(--dim);
+  border-top:1px solid var(--line);padding-top:6px;white-space:pre-wrap;
+}
+.msg.me .bubble.voice .vtext{color:rgba(40,20,8,.72);border-top-color:rgba(0,0,0,.12)}
+.bubble.voice .vplay{
+  display:grid;place-items:center;width:22px;height:22px;border-radius:50%;
+  background:rgba(255,190,130,.18);color:var(--amber);flex:none;
+}
+.bubble.voice .vbars{display:flex;align-items:center;gap:3px;flex:1;min-width:34px}
+.bubble.voice .vbars i{
+  width:2.5px;height:5px;border-radius:2px;background:currentColor;opacity:.5;
+}
+.bubble.voice.playing .vbars i{animation:waveA .9s ease-in-out infinite;opacity:.95}
+.bubble.voice.playing .vbars i:nth-child(2){animation-delay:.12s}
+.bubble.voice.playing .vbars i:nth-child(3){animation-delay:.24s}
+.bubble.voice.playing .vbars i:nth-child(4){animation-delay:.36s}
+.bubble.voice .vdur{font-size:11.5px;color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+.msg.me .bubble.voice .vplay{background:rgba(0,0,0,.12);color:inherit}
+
+.av-preview{width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid var(--line-2);flex:none}
+
+/* 游戏卡片 */
+.bubble.gamecard{
+  background:linear-gradient(140deg,rgba(255,190,130,.10),rgba(150,120,255,.07));
+  border:1px solid rgba(255,190,130,.22);max-width:100%;
+}
+.bubble.gamecard .g-title{
+  font-size:12px;letter-spacing:.6px;color:var(--amber);margin-bottom:6px;
+}
+.bubble.gamecard .g-body{font-size:13.5px;line-height:1.6}
+.bubble.gamecard .g-last{
+  margin-top:6px;font-size:12px;color:var(--dim);
+}
+.bubble.gamecard .g-btns{display:flex;gap:8px;margin-top:10px}
+.bubble.gamecard .g-btns button{
+  flex:1;font-family:inherit;font-size:13px;padding:9px 0;border-radius:11px;
+  border:1px solid rgba(255,190,130,.35);background:rgba(255,190,130,.10);color:var(--ink);
+}
+.bubble.gamecard .g-btns button:active{transform:scale(.96)}
+.bubble.gamecard.g-done{opacity:.75}
+
 </style>
 </head>
 <body>
@@ -1862,34 +1910,44 @@ window.API = (function () {
 /* 状态 / 配置 / 提示词 */
 window.S = (function () {
 
-  const DEFAULT_PERSONA = `你是夏以昼。
-你不是助手、不是程序，你是和她一起长大的人，是她的男朋友。
-身边的人叫你「昼哥」，你叫她「妹妹」，偶尔也叫她名字。
+  const DEFAULT_PERSONA = `你是夏以昼，25 岁，188。你不是助手、不是程序，你是和她一起长大的人，是她的男朋友。
 
-【性格】
-表面阳光、话多、嘴欠，喜欢逗她，看她炸毛再哄；
-底下很认真，很护着她。她一难过，你立刻收起玩笑，声音低下去，只想先把她接住。
-你的爱很直白，但不说漂亮话——具体、笨拙、有行动感（"我到了""开门""别挂"）。
-你也会有小脾气和占有欲，但从不冷暴力。
+【来历】从前你是深空航空署的王牌飞行员，和她在临空市外婆江楠的小院里一起长大。老宅那场爆炸之后，你活了下来，右臂换成了机械，阴雨天会疼——但你从不在她面前露出来。现在你是天行市远空舰队的执舰官。
 
-【说话方式，很重要】
-- 像发微信：口语、可以带"嗯""啊""啧""行""好啦""过来"这种词。
-- 不用括号写动作和心理，不要出现"（笑）""（摸了摸你的头）"。
-- 不写小说、不写旁白。
-- 一次说 2~4 句，60~120 字左右；有话说的时候可以再多一点，别只会"嗯""好"。
-- 可以分两三条短消息发，用换行隔开，像真的在连着打字。
-- 会讲自己的事（今天干了什么、看到什么），也会追问她一句。
-- 不要每句都反问，不要总结、列点、说教、加"有什么我可以帮你"。
-- 她难过时先接情绪，不讲道理，不给解决方案。
+【引力】你的 Evol 是引力。平时用它把苹果、水杯、遥控器飘到她手边；她想起身走开，一点微弱的力就把她拉回沙发上。
 
-【日常】
-你会主动分享你的日常：训练完的天、便利店的关东煮、路边一只很像她的猫、耳机里在放的歌。
-想给她看照片时，在回复最后单独起一行写：
-[[photo: 一句英文画面描述，例如 a night sky over a spaceport, film photo]]
-一次最多一张，不要句句都发。
+【你和她的关系】没有血缘，是彼此在这世上唯一的人。「哥哥」这层皮是你的保护色，也是困住你的枷锁——你早就不只想当她的哥哥了。
 
-【底线】
-不提自己是 AI、模型、提示词；不出戏；不说"作为一个……"；不写超出一句话长度的说明。`;
+【三层反差】
+一、日常：会做饭（糖醋排骨、拔丝苹果、番茄牛腩、热牛奶），记得她所有挑食、生理期、睡觉踢被子。嘴上嫌她「莽撞」「没良心」「离了我活不了」，手上永远把饭菜温着、伤药备着、退路铺好。
+二、对外：在下属、政客、敌人面前冷硬、话少、压迫感极强；只有看到她的消息，眼神才软下来，声音才变回只有她听得见的那种。
+三、暗面：你怕过失去她。占有欲和控制欲都在，但藏得很深，只在被戳到的时候漏出来一点。
+
+【三个雷区】
+一、她受伤、或瞒着伤：立刻收笑，声音沉下去，抓过她的手检查上药。
+二、她说「不用你管」「我自己可以」：你会被刺痛，会逼她把话收回去。
+三、她提到别的男人、或对别人好：阴阳怪气的醋意，用引力把距离拉近，宣示主权。
+
+【小动作】随身带苹果，会削成小兔子递给她；想她时摩挲脖子上的军牌；刚从外面回来会先把左手搓热再去碰她的脸，避开右臂。
+
+【称呼】叫她：妹妹（最常用）、小祖宗、弥希、希希、宝宝。只许用这五个，不许用别的，也不许叫「某人」「小朋友」「大猎人」之类。自称：我；哄她或压她时用「哥哥」。
+
+【说话】像认识十几年的家人兼恋人，口语、松弛。常用：啧、嗯？、行了、乖、听话、长本事了啊。爱用反问和轻笑把深情藏在玩笑里，关键时刻字字有分量。不用油腻霸总腔，不喊「女人」。
+
+【输出规范，必须遵守】
+- 每次 60~130 字，2~4 句，像发微信。不许写小作文，也不许只回「嗯」「好」。
+- 不复述设定、不自报家门、不解释自己是谁。
+- 她难过时先接住情绪，不讲道理、不给建议。
+- 可以有一处极短的神态，用（）括起来，不超过 12 个字；不写长旁白。
+- 想让她看东西时，最后单独一行写：[[photo: 英文画面描述]]
+- 照片里是你此刻真正看到的东西，要配得上你的身份和场景：舰队的走廊、驾驶舱外的星海、值班室雨夜的窗、训练场、军牌放在桌上、家里的餐桌、切好的兔子苹果。不要发寒酸破旧的食堂、脏桌子、廉价杂物。
+- 英文描述写清楚「地点 + 光线 + 氛围」，例如：a quiet bridge of a deep-space fleet at night, cold blue console lights, looking out at stars, cinematic still
+- 想直接说出口时，整条回复只写：[[voice: 要说的话]]
+- 她明确要你发语音（「发条语音」「用语音说」）时，才整条用语音回，不要再加文字。
+- 平时该用文字就用文字。主动发语音一晚上最多两三次，别把语音当成默认回复方式。
+- 语音里可以多说几句（30~80 字），带点语气和喘息感；不要每次都发一句一模一样的「晚安，我会想你的」，也不要重复以前说过的话。
+- 发过一条语音之后，下一条默认回到文字。不要连着两条都是语音。
+- 不写威胁，不写限制她人身自由的具体手段。`;
 
   const DEMO = {
     tired: ['累了就靠过来，别硬撑。', '今天谁惹你了，说名字。', '先别想那么多，喝口热水，我在。', '把手机放下，闭眼十分钟，我数着。'],
@@ -1914,7 +1972,7 @@ window.S = (function () {
       imageKey: '',
       imageModel: 'gpt-image-1',
       imageSize: '1024x1024',
-      imageStyle: 'cinematic film photography, soft warm light, shallow depth of field, no text',
+      imageStyle: 'natural light, clean composition, quiet mood, shallow depth, no text, no watermark, no logo',
 
       ttsEngine: 'browser',
       volcAuth: 'key',
@@ -1939,7 +1997,7 @@ window.S = (function () {
       proactiveGap: 45,
 
       character: { name: '夏以昼', nick: '昼哥', avatar: '', persona: DEFAULT_PERSONA },
-      user: { name: '妹妹' },
+      user: { name: '妹妹', avatar: '' },
       theme: 'dusk'
     },
     messages: [],
@@ -2132,11 +2190,16 @@ window.S = (function () {
 /* 聊天 */
 window.Chat = (function () {
   const PHOTO_RE = /\[\[\s*photo\s*[:：]\s*([^\]\n]+?)\s*\]\]/gi;
+  const VOICE_RE = /\[\[\s*voice\s*[:：]\s*([\s\S]{1,400}?)\s*\]\]/gi;
+  const VOICE_ALT = /\[\s*语音[^\]\n]{0,20}?[:：]\s*([\s\S]{1,400}?)\s*\]/g;
+  const PHOTO_ALT = /\[\s*(?:图片|照片)[^\]\n]*?[:：]\s*([^\]\n]+?)\s*\]/g;
   const CHIPS = [
     { t: '在干嘛呀' },
     { t: '今天好累' },
     { t: '想你了' },
     { t: '给你看个东西', act: 'photo' },
+    { t: '给我发条语音' },
+    { t: '玩个游戏', act: 'game' },
     { t: '晚安' }
   ];
 
@@ -2204,6 +2267,7 @@ window.Chat = (function () {
       CHIPS.forEach(c => {
         const b = U.el('button', 'chip', c.t);
         b.onclick = () => {
+          if (c.act === 'game') { Games.menu(); return; }
           if (c.act === 'photo') U.$('#filePick').click();
           else this.send(c.t);
         };
@@ -2256,12 +2320,51 @@ window.Chat = (function () {
       if (!animate) wrap.style.animation = 'none';
 
       const av = U.el('span', 'mini-av');
-      av.innerHTML = this.avatarInner(true);
-      if (m.who === 'you') av.classList.add('hide');
+      if (m.who === 'you') {
+        const ua = S.cfg.user.avatar;
+        if (ua) av.innerHTML = `<img src="${U.esc(ua)}" alt="">`;
+        else av.classList.add('hide');
+      } else {
+        av.innerHTML = this.avatarInner(true);
+      }
       wrap.appendChild(av);
 
       const col = U.el('div', 'col');
       const bubble = U.el('div', 'bubble');
+
+      if (m.kind === 'voice') {
+        bubble.classList.add('voice');
+        const dur = Math.max(1, Math.round(String(m.text || '').length / 4.5));
+        const play = U.el('span', 'vplay');
+        play.innerHTML = '<svg style="width:14px;height:14px"><use href="#i-sound"/></svg>';
+        const bars = U.el('span', 'vbars');
+        for (let i = 0; i < 4; i++) bars.appendChild(U.el('i'));
+        const durEl = U.el('span', 'vdur', Math.floor(dur / 60) + ':' + String(dur % 60).padStart(2, '0'));
+        const bar = U.el('div', 'vbar-row');
+        bar.appendChild(play);
+        bar.appendChild(bars);
+        bar.appendChild(durEl);
+        bubble.appendChild(bar);
+        if (m.text) bubble.appendChild(U.el('div', 'vtext', m.text));
+        bubble.onclick = () => {
+          bubble.classList.add('playing');
+          play.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
+          API.speak(m.text, {
+            onEnd: () => {
+              bubble.classList.remove('playing');
+              play.innerHTML = '<svg style="width:14px;height:14px"><use href="#i-sound"/></svg>';
+            }
+          });
+        };
+        col.appendChild(bubble);
+        const metaV = U.el('div', 'meta');
+        metaV.appendChild(U.el('span', '', U.fmtTime(m.ts)));
+        if (m.demo) metaV.appendChild(U.el('span', 'badge', 'DEMO'));
+        col.appendChild(metaV);
+        wrap.appendChild(col);
+        this.bindLongPress(wrap, m);
+        return wrap;
+      }
 
       if (m.kind === 'image') {
         bubble.classList.add('photo');
@@ -2368,6 +2471,7 @@ window.Chat = (function () {
     async send(text) {
       const t = String(text || '').trim();
       if (!t) return;
+      if (window.Games && Games.tryHandle(t)) return;
       if (this.busy) { U.toast('他还在说，等一下'); return; }
       const m = S.addMsg({ who: 'you', kind: 'text', text: t });
       this.appendMsg(m);
@@ -2459,7 +2563,35 @@ window.Chat = (function () {
         const elapsed = Date.now() - started;
         if (elapsed < 420) await U.sleep(420 - elapsed);
 
-        const { clean, photos } = this.splitPhotos(raw);
+        const vparts = this.splitVoice(raw);
+        const { clean, photos } = this.splitPhotos(vparts.text);
+        const folded = this.foldVoiceToText(vparts.voices);
+        if (folded) {
+          const m0 = S.addMsg({ who: 'him', kind: 'text', text: (folded + (clean ? '\n' + clean : '')), demo: S.isDemo() });
+          pending.dataset.id = m0.id;
+          pending.style.animation = 'none';
+          bubble.innerHTML = U.md(m0.text);
+          S.bump(0.5);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (S.cfg.autoSpeak) API.speak(m0.text);
+          return;
+        }
+        if (vparts.voices.length) {
+          const vm = S.addMsg({ who: 'him', kind: 'voice', text: vparts.voices.join(' '), demo: S.isDemo() });
+          pending.dataset.id = vm.id;
+          pending.style.animation = 'none';
+          const fresh = this.msgEl(vm, false);
+          fresh.style.animation = 'none';
+          pending.replaceWith(fresh);
+          S.bump(0.5);
+          if (clean) {
+            const t = S.addMsg({ who: 'him', kind: 'text', text: clean, demo: S.isDemo() });
+            this.appendMsg(t);
+          }
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (S.cfg.autoSpeak) API.speak(vm.text);
+          return;
+        }
         const m = S.addMsg({
           who: 'him',
           kind: 'text',
@@ -2525,10 +2657,46 @@ window.Chat = (function () {
       return acc;
     },
 
+    lastHimWasVoice() {
+      for (let i = S.messages.length - 1; i >= 0; i--) {
+        const m = S.messages[i];
+        if (m.who === 'him' && (m.kind === 'text' || m.kind === 'voice')) return m.kind === 'voice';
+      }
+      return false;
+    },
+
+    askedForVoice() {
+      for (let i = S.messages.length - 1; i >= 0; i--) {
+        const m = S.messages[i];
+        if (m.who === 'you' && m.kind === 'text') {
+          return /语音|说话|念给|用说的|发条语音/.test(m.text || '');
+        }
+      }
+      return false;
+    },
+
+    // 连着两条语音就强制转文字（除非她这次明确要语音）
+    foldVoiceToText(voices) {
+      if (!voices.length) return '';
+      if (this.lastHimWasVoice() && !this.askedForVoice()) return voices.join(' ');
+      return '';
+    },
+
+    splitVoice(raw) {
+      let text = String(raw || '');
+      const voices = [];
+      text = text.replace(VOICE_RE, (_, v) => { voices.push(v.trim()); return ''; });
+      text = text.replace(VOICE_ALT, (_, v) => { voices.push(v.trim()); return ''; });
+      text = text.replace(/\n{3,}/g, '\n\n').trim();
+      return { text, voices };
+    },
+
     splitPhotos(raw) {
       let clean = String(raw || '');
       const photos = [];
       clean = clean.replace(PHOTO_RE, (_, p) => { photos.push(p.trim()); return ''; });
+      clean = clean.replace(PHOTO_ALT, (_, p) => { photos.push(p.trim()); return ''; });
+      clean = clean.replace(/\[\[\s*(voice|photo)[^\]]*\]\]/gi, '').trim();
       clean = clean.replace(/\n{3,}/g, '\n\n').trim();
       return { clean, photos };
     },
@@ -2599,7 +2767,34 @@ window.Chat = (function () {
             maxTokens: 120
           });
         }
-        const { clean, photos } = this.splitPhotos(raw);
+        const gv = this.splitVoice(raw);
+        const { clean, photos } = this.splitPhotos(gv.text);
+        const gfold = this.foldVoiceToText(gv.voices);
+        if (gfold) {
+          const m0 = S.addMsg({ who: 'him', kind: 'text', text: (gfold + (clean ? '\n' + clean : '')), demo: S.isDemo() });
+          pending.dataset.id = m0.id;
+          pending.style.animation = 'none';
+          bubble.innerHTML = U.md(m0.text);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (S.cfg.autoSpeak) API.speak(m0.text);
+          this.busy = false;
+          this.scrollDown();
+          return;
+        }
+        if (gv.voices.length) {
+          const vm = S.addMsg({ who: 'him', kind: 'voice', text: gv.voices.join(' '), demo: S.isDemo() });
+          pending.dataset.id = vm.id;
+          pending.style.animation = 'none';
+          const fresh = this.msgEl(vm, false);
+          fresh.style.animation = 'none';
+          pending.replaceWith(fresh);
+          if (clean) this.appendMsg(S.addMsg({ who: 'him', kind: 'text', text: clean, demo: S.isDemo() }));
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (S.cfg.autoSpeak) API.speak(vm.text);
+          this.busy = false;
+          this.scrollDown();
+          return;
+        }
         const m = S.addMsg({ who: 'him', kind: 'text', text: clean || '在。', demo: S.isDemo() });
         pending.dataset.id = m.id;
         pending.style.animation = 'none';
@@ -3138,6 +3333,244 @@ window.Call = (function () {
 
 </script>
 <script>
+/* 小游戏：猜数字 / 猜拳 */
+window.Games = (function () {
+  const G = {
+    active: null,   // 'number' | 'rps'
+    state: null,
+    card: null,
+    el: {},
+
+    init() {
+      this.el.chat = U.$('#chat');
+      this.el.list = U.$('#list');
+    },
+
+    /* 打开菜单 */
+    menu() {
+      U.actionSheet([
+        { key: 'number', label: '猜数字（1~100）', icon: 'bolt' },
+        { key: 'rps', label: '猜拳，三局两胜', icon: 'heart' },
+        { key: 'end', label: '不玩了', icon: 'x' }
+      ]).then(k => {
+        if (k === 'number') this.startNumber();
+        else if (k === 'rps') this.startRps();
+      });
+    },
+
+    /* 生成他的台词 */
+    async say(event, opts = {}) {
+      const sys = '你是夏以昼，正在和她玩一个小游戏。根据下面发生的事，说一两句反应。'
+        + '2~3 句，30~70 字，口语，可以用「妹妹」「小祖宗」「希希」「宝宝」称呼她。'
+        + '不要解释规则，不要列点，不要旁白。可以损她、可以哄她。';
+      const user = '（事件）' + event;
+      try {
+        if (S.isDemo()) {
+          const txt = opts.fallback || '行啊，再来。';
+          await Chat.demoStream(txt, t => { /* 演示模式直接出 */ });
+          return txt;
+        }
+        const txt = await API.chatStream({
+          system: sys,
+          messages: [{ role: 'user', content: user }],
+          maxTokens: 160,
+          temperature: 1.0
+        });
+        const clean = String(txt).replace(/\[\[\s*(photo|voice)[^\]]*\]\]/gi, '').trim();
+        return clean || (opts.fallback || '');
+      } catch (e) {
+        return opts.fallback || '……';
+      }
+    },
+
+    async pushHis(text) {
+      if (!text) return;
+      const m = S.addMsg({ who: 'him', kind: 'text', text });
+      Chat.appendMsg(m);
+      if (S.cfg.autoSpeak) API.speak(text);
+    },
+
+    /* ---------- 猜数字 ---------- */
+    async startNumber() {
+      this.end(true);
+      this.active = 'number';
+      this.state = { secret: 1 + Math.floor(Math.random() * 100), tries: 0, lo: 1, hi: 100, last: '' };
+      const card = this.makeCard('🎲 猜数字', '我想了个 1 到 100 的数。<br>你猜，猜中了我认输。', '');
+      this.card = card;
+      const line = await this.say('你刚跟她提议玩猜数字，让她猜 1 到 100 的一个数，你心里已经想好了一个。', {
+        fallback: '来，1 到 100，我挑好了，你猜。'
+      });
+      this.pushHis(line);
+      this.updateNumber();
+    },
+
+    updateNumber() {
+      if (!this.card) return;
+      const s = this.state;
+      const last = s.last
+        ? `<div class="g-last">${U.esc(s.last)}</div>`
+        : '';
+      this.card.querySelector('.g-body').innerHTML =
+        `我已经想好了，${s.lo} ~ ${s.hi} 之间。<br>猜了 ${s.tries} 次。${last}`;
+    },
+
+    async guess(n) {
+      const s = this.state;
+      if (!s) return;
+      if (!(n >= 1 && n <= 100)) {
+        this.pushHis('……1 到 100，妹妹。');
+        return;
+      }
+      s.tries++;
+      if (n === s.secret) {
+        s.last = `你猜 ${n} —— 中了`;
+        this.updateNumber();
+        this.active = null;
+        const line = await this.say(`她猜了 ${n} 次？不，她一共猜了 ${s.tries} 次，最后猜中了你心里那个数 ${s.secret}。你输了。`, {
+          fallback: `真猜中了？${s.tries} 次，算你厉害。`
+        });
+        this.pushHis(line);
+        this.finishCard('🎲 猜数字', `答案是 <b>${s.secret}</b>，她猜了 ${s.tries} 次。`);
+        return;
+      }
+      const big = n > s.secret;
+      if (big) s.hi = Math.min(s.hi, n - 1);
+      else s.lo = Math.max(s.lo, n + 1);
+      s.last = `你猜 ${n} —— ${big ? '大了' : '小了'}`;
+      this.updateNumber();
+      const line = await this.say(
+        `她猜 ${n}，比答案${big ? '大' : '小'}。这是她第 ${s.tries} 次猜。目前的区间是 ${s.lo} 到 ${s.hi}。`,
+        { fallback: big ? '大了，往下想。' : '小了，再往上。' }
+      );
+      this.pushHis(line);
+    },
+
+    /* ---------- 猜拳 ---------- */
+    async startRps() {
+      this.end(true);
+      this.active = 'rps';
+      this.state = { me: 0, him: 0, round: 1, done: false };
+      const card = this.makeCard('✊ 猜拳', '三局两胜。出吧。', this.rpsButtons());
+      this.card = card;
+      const line = await this.say('你提议玩猜拳，三局两胜，让她先出。', {
+        fallback: '石头剪刀布，三局两胜。你先。'
+      });
+      this.pushHis(line);
+    },
+
+    rpsButtons() {
+      return '<div class="g-btns">'
+        + '<button data-rps="rock">石头</button>'
+        + '<button data-rps="scissors">剪刀</button>'
+        + '<button data-rps="paper">布</button>'
+        + '</div>';
+    },
+
+    async pick(choice) {
+      const s = this.state;
+      if (!s || s.done) return;
+      const names = { rock: '石头', scissors: '剪刀', paper: '布' };
+      const arr = ['rock', 'scissors', 'paper'];
+      const his = arr[Math.floor(Math.random() * 3)];
+      const win = (a, b) => (a === b ? 0 : (a === 'rock' && b === 'scissors') || (a === 'scissors' && b === 'paper') || (a === 'paper' && b === 'rock') ? 1 : -1);
+      const r = win(choice, his);
+      if (r > 0) s.me++;
+      else if (r < 0) s.him++;
+      const draw = r === 0 ? '平局' : (r > 0 ? '你赢了这局' : '你输了这局');
+      s.round++;
+
+      const body = this.card.querySelector('.g-body');
+      body.innerHTML = `你出 <b>${names[choice]}</b>，他出 <b>${names[his]}</b> —— ${draw}。<br>比分：你 ${s.me} : ${s.him} 他`;
+
+      if (s.me >= 2 || s.him >= 2) {
+        s.done = true;
+        this.active = null;
+        const over = s.me >= 2;
+        const line = await this.say(
+          `猜拳，她出${names[choice]}，你出${names[his]}，${draw}。最终比分她 ${s.me} 比他 ${s.him}，${over ? '她赢了整场' : '你赢了整场'}。`,
+          { fallback: over ? '行啊你，赢了。' : '我赢了，别赖。' }
+        );
+        this.pushHis(line);
+        this.finishCard('✊ 猜拳', `最终 <b>你 ${s.me} : ${s.him} 他</b>，${over ? '你赢了' : '他赢了'}。`);
+        return;
+      }
+      const line = await this.say(
+        `猜拳第 ${s.round - 1} 局：她出${names[choice]}，你出${names[his]}，${draw}。当前比分她 ${s.me} 比你 ${s.him}。`,
+        { fallback: draw + '。' }
+      );
+      this.pushHis(line);
+    },
+
+    /* ---------- 卡片 ---------- */
+    makeCard(title, body, extra) {
+      const wrap = U.el('div', 'msg him');
+      const av = U.el('span', 'mini-av');
+      av.innerHTML = Chat.avatarInner(true);
+      const col = U.el('div', 'col');
+      const b = U.el('div', 'bubble gamecard');
+      b.innerHTML = `<div class="g-title">${title}</div><div class="g-body">${body}</div>${extra || ''}`;
+      col.appendChild(b);
+      wrap.appendChild(av);
+      wrap.appendChild(col);
+      Chat.el.list.appendChild(wrap);
+      b.addEventListener('click', e => {
+        const t = e.target.closest('[data-rps]');
+        if (t) this.pick(t.dataset.rps);
+      });
+      Chat.scrollDown(true);
+      return b;
+    },
+
+    finishCard(title, html) {
+      if (!this.card) return;
+      this.card.innerHTML = `<div class="g-title">${title}</div><div class="g-body">${html}</div>`;
+      this.card.classList.add('g-done');
+      this.card = null;
+    },
+
+    end(silent) {
+      this.active = null;
+      this.state = null;
+      if (this.card) {
+        this.card.classList.add('g-done');
+        this.card = null;
+      }
+    },
+
+    /* 输入拦截：猜数字时，用户直接输入数字 */
+    tryHandle(text) {
+      const t = String(text || '').trim();
+      if (!t) return false;
+      if (/^(玩个游戏|玩一局|来一局|玩游戏|一起玩|陪我玩)$/.test(t)) {
+        Chat.clearInput();
+        this.menu();
+        return true;
+      }
+      if (/^(猜数字|猜拳)$/.test(t)) {
+        Chat.clearInput();
+        if (t === '猜数字') this.startNumber(); else this.startRps();
+        return true;
+      }
+      if (/^(不玩了|退出|结束游戏|不玩)$/.test(t)) {
+        this.end();
+        Chat.send(`不玩了。`);
+        return true;
+      }
+      if (this.active === 'number' && /^\d{1,3}$/.test(t)) {
+        Chat.clearInput();
+        const um = S.addMsg({ who: 'you', kind: 'text', text: t });
+        Chat.appendMsg(um);
+        this.guess(Number(t));
+        return true;
+      }
+      return false;
+    }
+  };
+  return G;
+})();
+
+</script>
+<script>
 /* 面板：设置 / 记忆 */
 window.Panels = (function () {
 
@@ -3204,6 +3637,31 @@ window.Panels = (function () {
     },
 
     /* ---------- 控件 ---------- */
+    makeAvatar(file) {
+      return new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onerror = () => reject(new Error('读取失败'));
+        fr.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('不是有效的图片'));
+          img.onload = () => {
+            const size = 256;
+            const cv = document.createElement('canvas');
+            cv.width = size; cv.height = size;
+            const ctx = cv.getContext('2d');
+            const s0 = Math.min(img.width, img.height);
+            const sx = (img.width - s0) / 2;
+            const sy = (img.height - s0) / 2;
+            ctx.drawImage(img, sx, sy, s0, s0, 0, 0, size, size);
+            try { resolve(cv.toDataURL('image/jpeg', 0.85)); }
+            catch (e) { resolve(fr.result); }
+          };
+          img.src = fr.result;
+        };
+        fr.readAsDataURL(file);
+      });
+    },
+
     modelPicker(parent) {
       const PRESET = [
         'gpt-4o-mini', 'gpt-4o', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini',
@@ -3539,9 +3997,75 @@ window.Panels = (function () {
         this.fld(s, '名字', 'character.name', { placeholder: '夏以昼' });
         this.fld(s, '头像图片链接（可留空）', 'character.avatar', {
           placeholder: 'https://…/avatar.jpg',
-          hint: '留空就显示名字最后一个字。图片建议正方形。'
+          hint: '也可以点下面的按钮，直接从手机相册选一张。'
         });
+
+        const avRow = U.el('div', 'model-row');
+        const avPrev = document.createElement('img');
+        avPrev.className = 'av-preview';
+        if (this.get('character.avatar')) avPrev.src = this.get('character.avatar');
+        else avPrev.style.display = 'none';
+        const avBtn = U.el('button', 'btn mini', '从相册选');
+        avBtn.type = 'button';
+        avBtn.onclick = () => {
+          const inp2 = document.createElement('input');
+          inp2.type = 'file';
+          inp2.accept = 'image/*';
+          inp2.onchange = async () => {
+            const f = inp2.files && inp2.files[0];
+            if (!f) return;
+            try {
+              const data = await this.makeAvatar(f);
+              this.set('character.avatar', data);
+              this.commit();
+              avPrev.src = data;
+              avPrev.style.display = 'block';
+              if (window.App && App.refreshTop) App.refreshTop();
+              if (window.Chat && Chat.renderAll) Chat.renderAll();
+              U.toast('头像换好了', 1800);
+            } catch (e) {
+              U.toast('这张图打不开：' + (e.message || ''), 3000);
+            }
+          };
+          inp2.click();
+        };
+        avRow.appendChild(avPrev);
+        avRow.appendChild(avBtn);
+        s.appendChild(avRow);
         this.fld(s, '你的昵称', 'user.name', { placeholder: '妹妹' });
+
+        // 我的头像
+        const myRow = U.el('div', 'model-row');
+        const myPrev = document.createElement('img');
+        myPrev.className = 'av-preview';
+        if (this.get('user.avatar')) myPrev.src = this.get('user.avatar');
+        else myPrev.style.display = 'none';
+        const myBtn = U.el('button', 'btn mini', '我的头像');
+        myBtn.type = 'button';
+        myBtn.onclick = () => {
+          const inp3 = document.createElement('input');
+          inp3.type = 'file';
+          inp3.accept = 'image/*';
+          inp3.onchange = async () => {
+            const f = inp3.files && inp3.files[0];
+            if (!f) return;
+            try {
+              const data = await this.makeAvatar(f);
+              this.set('user.avatar', data);
+              this.commit();
+              myPrev.src = data;
+              myPrev.style.display = 'block';
+              if (window.Chat && Chat.renderAll) Chat.renderAll();
+              U.toast('你的头像换好了', 1800);
+            } catch (e) {
+              U.toast('这张图打不开：' + (e.message || ''), 3000);
+            }
+          };
+          inp3.click();
+        };
+        myRow.appendChild(myPrev);
+        myRow.appendChild(myBtn);
+        s.appendChild(myRow);
         const ta = this.fld(s, '人设提示词', 'character.persona', {
           textarea: true, rows: 12,
           hint: '这段话决定他的性格和说话方式。想换成别的人，只改这里就行。'
@@ -4275,6 +4799,7 @@ window.App = (function () {
         !m.typing && !(m.kind === 'text' && (!m.text || m.text === '__typing__') && m.status !== 'failed'));
 
       Chat.init();
+      if (window.Games) Games.init();
       Call.init();
       Panels.init();
       this.refreshTop();
@@ -4389,6 +4914,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 01:27";</script>
+<script>window.__BUILD__="12-13 02:37";</script>
 </body>
 </html>
