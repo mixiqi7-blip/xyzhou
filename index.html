@@ -895,6 +895,73 @@ select{
   background:linear-gradient(140deg,#ffd3e2,#ffaac8);color:#7a3a52;border:0;
 }
 
+/* 小日子 */
+.social-layer{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto}
+[data-theme="pink"] .social-layer{background:#fdf6ec}
+.social-page{min-height:100%;display:flex;flex-direction:column}
+.social-bar{display:flex;align-items:center;gap:10px;padding:calc(10px + var(--safe-t)) 14px 10px;position:sticky;top:0;background:inherit;z-index:2}
+.social-bar h2{margin:0;font-size:16px;font-weight:600}
+.hub-spacer{flex:1}
+.hub-anniv{
+  margin:6px 16px 14px;padding:20px 22px;border-radius:22px;
+  background:linear-gradient(150deg,#fff6fb,#ffe3ef);
+  border:1.5px solid #ffe0ea;box-shadow:0 14px 30px -22px rgba(220,150,175,.8);
+  position:relative;overflow:hidden;
+}
+.hub-anniv::after{content:"♡";position:absolute;right:18px;top:14px;font-size:34px;color:rgba(255,150,185,.28)}
+.hub-anniv-label{font-size:12px;color:#b78a9a;letter-spacing:2px}
+.hub-anniv-num{font-size:44px;font-weight:700;color:#c9607f;line-height:1.1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.hub-anniv-num span{font-size:15px;font-weight:500;margin-left:4px;color:#b78a9a}
+.hub-anniv-sub{font-size:12px;color:#b0959d}
+.hub-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px 26px}
+.hub-card{
+  display:flex;flex-direction:column;align-items:flex-start;gap:4px;
+  font-family:inherit;text-align:left;padding:15px 16px;border-radius:18px;
+  background:rgba(255,255,255,.9);border:1px solid rgba(255,180,205,.4);
+  box-shadow:0 10px 24px -20px rgba(200,130,155,.7);color:#6d4e58;
+}
+.hub-card:active{transform:scale(.97)}
+.hub-ic{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(140deg,#ffe4ee,#ffd0e2);color:#d16d8f;margin-bottom:4px}
+.hub-t{font-size:14.5px;font-weight:600}
+.hub-d{font-size:11.5px;color:#b0959d}
+.capsule-form{margin:0 16px 14px;display:flex;flex-direction:column;gap:10px}
+.capsule-form textarea{
+  width:100%;font-family:inherit;font-size:14.5px;line-height:1.6;color:#5a4048;
+  background:#fff;border:1px solid rgba(255,180,205,.45);border-radius:16px;padding:12px 14px;resize:none;outline:none;
+}
+.capsule-days{display:flex;gap:8px}
+.capsule-days .chip.on{background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52;border-color:transparent}
+.btn.wide{width:100%}
+.capsule-list{padding:0 16px 30px;display:flex;flex-direction:column;gap:9px}
+.capsule-item{padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.9);border:1px solid rgba(255,180,205,.35)}
+.capsule-item.done{opacity:.6}
+.cap-t{font-size:14px;color:#5a4048;line-height:1.55}
+.cap-s{font-size:11.5px;color:#b0959d;margin-top:4px}
+.moments{padding:0 14px 30px;display:flex;flex-direction:column;gap:12px}
+.moment{background:rgba(255,255,255,.94);border:1px solid rgba(255,180,205,.35);border-radius:18px;padding:14px}
+.m-head{display:flex;gap:9px;align-items:center;margin-bottom:9px}
+.m-name{font-size:13.5px;font-weight:600;color:#6d4e58}
+.m-time{font-size:10.5px;color:#b8a0a7;margin-top:2px}
+.m-text{font-size:14px;line-height:1.65;color:#5a4048}
+.m-img{width:100%;border-radius:12px;margin-top:9px;display:block}
+.m-foot{display:flex;gap:10px;margin-top:9px}
+.m-like{display:flex;align-items:center;gap:4px;font-size:12px;color:#c0809a;background:none;border:0;font-family:inherit}
+.m-like.on{color:#e0568a}
+.m-like svg{width:15px;height:15px}
+.m-comments{margin-top:9px;padding-top:8px;border-top:1px dashed rgba(255,180,205,.5);display:flex;flex-direction:column;gap:5px}
+.m-comment{font-size:12.8px;color:#6d4e58;line-height:1.5}
+.m-comment b{color:#c9607f;font-weight:600}
+.m-input{display:flex;gap:7px;margin-top:9px}
+.m-input input{flex:1;font-family:inherit;font-size:13px;padding:8px 12px;border-radius:12px;border:1px solid rgba(255,180,205,.45);background:#fff;outline:none;color:#5a4048}
+.m-send{font-family:inherit;font-size:12.5px;padding:0 14px;border-radius:12px;border:0;background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52}
+.moments-empty{text-align:center;font-size:12.5px;color:#b8a0a7;padding:36px 0}
+
+.capsule-form .btn.wide{
+  background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52;border:0;
+  font-weight:600;box-shadow:0 10px 24px -16px rgba(255,150,185,.9);
+}
+.hub-card:hover{transform:none}
+
 </style>
 </head>
 <body>
@@ -908,6 +975,7 @@ select{
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.8 3.4 3.6 10.2c-.6.2-.6 1 0 1.2l6.4 2.4 2.4 6.4c.2.6 1 .6 1.2 0l6.8-17.2c.2-.5-.3-1-.6-.6Z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M3.5 7h9M17.5 7h3M3.5 12h4M12 12h8.5M3.5 17h7M15 17h5.5"/><circle cx="15" cy="7" r="2.2"/><circle cx="9.5" cy="12" r="2.2"/><circle cx="12.5" cy="17" r="2.2"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.2s-7.4-4.6-7.4-9.6a4.2 4.2 0 0 1 7.4-2.6 4.2 4.2 0 0 1 7.4 2.6c0 5-7.4 9.6-7.4 9.6Z"/></symbol>
+  <symbol id="i-days" viewBox="0 0 24 24"><rect x="3.6" y="5" width="16.8" height="15.4" rx="3"/><path d="M8 3.2v3.4M16 3.2v3.4M3.6 10h16.8"/><path d="M8.4 14.2h2.2M13.4 14.2h2.2M8.4 17.2h2.2"/></symbol>
   <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4.2" width="18" height="15.6" rx="3.2"/><circle cx="8.6" cy="9.6" r="1.6"/><path d="m4.6 17.4 4.6-4.6 3.8 3.8 2.6-2.6 4.2 4.2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4H4Z"/><path d="M16 9a4.2 4.2 0 0 1 0 6"/></symbol>
@@ -935,7 +1003,7 @@ select{
     </div>
     <div class="top-actions">
       <button class="icon-btn" data-act="call" aria-label="打电话"><svg><use href="#i-phone"/></svg></button>
-      <button class="icon-btn" data-act="moments" aria-label="朋友圈"><svg><use href="#i-photo"/></svg></button>
+      <button class="icon-btn" data-act="hub" aria-label="小日子"><svg><use href="#i-days"/></svg></button>
       <button class="icon-btn" data-act="memory" aria-label="记忆"><svg><use href="#i-heart"/></svg></button>
       <button class="icon-btn" data-act="settings" aria-label="设置"><svg><use href="#i-gear"/></svg></button>
     </div>
@@ -2152,6 +2220,7 @@ window.S = (function () {
 - 平时该用文字就用文字。主动发语音一晚上最多两三次，别把语音当成默认回复方式。
 - 语音里可以多说几句（30~80 字），带点语气和喘息感；不要每次都发一句一模一样的「晚安，我会想你的」，也不要重复以前说过的话。
 - 发过一条语音之后，下一条默认回到文字。不要连着两条都是语音。
+- 你的旧伤、右臂、那只手：不要主动提起，也不要描述细节。只有她主动问起，才轻描淡写地带过一句。
 - 不写威胁，不写限制她人身自由的具体手段。`;
 
   const DEMO = {
@@ -2552,7 +2621,8 @@ window.Chat = (function () {
         if (act === 'call') { Call.start(); return; }
         if (act === 'settings') { Panels.settings(); return; }
         if (act === 'memory') { Panels.memory(); return; }
-        if (act === 'moments') { Social.openMoments(); return; }
+        if (act === 'moments') { Social.openHub(); return; }
+        if (act === 'hub') { Social.openHub(); return; }
       });
     },
 
@@ -4097,6 +4167,119 @@ window.Social = (function () {
       this.el.layer = U.$('#socialLayer');
     },
 
+    /* ---------------- 小日子（入口页） ---------------- */
+    openHub() {
+      const layer = U.$('#socialLayer');
+      layer.hidden = false;
+      layer.innerHTML = '';
+      const page = U.el('div', 'social-page');
+
+      const bar = U.el('div', 'social-bar');
+      const back = U.el('button', 'icon-btn ghost');
+      back.innerHTML = '<svg><use href="#i-chev"/></svg>';
+      back.onclick = () => { layer.hidden = true; };
+      bar.appendChild(back);
+      bar.appendChild(U.el('h2', '', '我们的小日子'));
+      bar.appendChild(U.el('span', 'hub-spacer'));
+      page.appendChild(bar);
+
+      // 纪念日大卡
+      const days = S.daysTogether();
+      const start = (S.cfg.relation && S.cfg.relation.startDate) || '—';
+      const ann = U.el('div', 'hub-anniv');
+      ann.innerHTML =
+        '<div class="hub-anniv-label">在一起</div>' +
+        '<div class="hub-anniv-num">' + (days > 0 ? days : '—') + '<span>天</span></div>' +
+        '<div class="hub-anniv-sub">从 ' + U.esc(start) + ' 开始' + (S.isBirthday() ? ' · 今天是他生日' : '') + '</div>';
+      page.appendChild(ann);
+
+      // 入口
+      const grid = U.el('div', 'hub-grid');
+      const items = [
+        { key: 'moments', icon: '#i-photo', title: '朋友圈', desc: '他最近发了什么' },
+        { key: 'capsule', icon: '#i-bolt', title: '时间胶囊', desc: '写给未来的自己' },
+        { key: 'voice', icon: '#i-sound', title: '他的声音', desc: '收藏的语音' }
+      ];
+      items.forEach(it => {
+        const card = U.el('button', 'hub-card');
+        card.innerHTML =
+          '<span class="hub-ic"><svg><use href="' + it.icon + '"/></svg></span>' +
+          '<span class="hub-t">' + it.title + '</span>' +
+          '<span class="hub-d">' + it.desc + '</span>';
+        card.onclick = () => {
+          if (it.key === 'moments') this.openMoments();
+          else if (it.key === 'capsule') this.openCapsule();
+          else U.toast('语音收藏还没做，先记着');
+        };
+        grid.appendChild(card);
+      });
+      page.appendChild(grid);
+      layer.appendChild(page);
+    },
+
+    /* ---------------- 时间胶囊页面 ---------------- */
+    openCapsule() {
+      const layer = U.$('#socialLayer');
+      layer.innerHTML = '';
+      const page = U.el('div', 'social-page');
+      const bar = U.el('div', 'social-bar');
+      const back = U.el('button', 'icon-btn ghost');
+      back.innerHTML = '<svg><use href="#i-chev"/></svg>';
+      back.onclick = () => this.openHub();
+      bar.appendChild(back);
+      bar.appendChild(U.el('h2', '', '时间胶囊'));
+      bar.appendChild(U.el('span', 'hub-spacer'));
+      page.appendChild(bar);
+
+      const box = U.el('div', 'capsule-form');
+      const ta = document.createElement('textarea');
+      ta.placeholder = '写一句话，几天后他会还给你…';
+      ta.rows = 4;
+      box.appendChild(ta);
+
+      const daysRow = U.el('div', 'capsule-days');
+      let pick = 3;
+      [1, 3, 7, 30].forEach(d => {
+        const b = U.el('button', 'chip' + (d === 3 ? ' on' : ''), d + ' 天后');
+        b.onclick = () => {
+          pick = d;
+          [...daysRow.children].forEach(x => x.classList.remove('on'));
+          b.classList.add('on');
+        };
+        daysRow.appendChild(b);
+      });
+      box.appendChild(daysRow);
+
+      const send = U.el('button', 'btn wide', '封存');
+      send.onclick = () => {
+        const v = ta.value.trim();
+        if (!v) { U.toast('写点什么再封存'); return; }
+        this.addCapsule(v, pick);
+        U.toast('封好了，' + pick + ' 天后他会还给你');
+        ta.value = '';
+        renderList();
+      };
+      box.appendChild(send);
+      page.appendChild(box);
+
+      const list = U.el('div', 'capsule-list');
+      const renderList = () => {
+        list.innerHTML = '';
+        const arr = S.capsules.slice().reverse();
+        if (!arr.length) { list.appendChild(U.el('div', 'moments-empty', '还没有封存的胶囊。')); return; }
+        arr.forEach(c => {
+          const row = U.el('div', 'capsule-item' + (c.delivered ? ' done' : ''));
+          const left = Math.max(0, Math.ceil((c.dueAt - Date.now()) / 864e5));
+          row.innerHTML = '<div class="cap-t">' + U.esc(c.text) + '</div>'
+            + '<div class="cap-s">' + (c.delivered ? '已经还给你了' : (left > 0 ? left + ' 天后开封' : '等待开封')) + '</div>';
+          list.appendChild(row);
+        });
+      };
+      renderList();
+      page.appendChild(list);
+      layer.appendChild(page);
+    },
+
     /* ---------------- 朋友圈 ---------------- */
     async openMoments() {
       const layer = U.$('#socialLayer');
@@ -4205,8 +4388,12 @@ window.Social = (function () {
       if (this._busy) return;
       this._busy = true;
       try {
-        const prompt = '现在你要发一条朋友圈（只有很短的一两句话，20~40 字）。写你此刻的状态或看到的东西，口语、有画面感，不要解释、不要tag。'
-          + (S.isBirthday() ? '今天是你生日。' : '');
+        const prompt = '（发一条朋友圈）写今天发生的日常：吃了什么、看到什么、遇到什么有意思的事，40~60 字。'
+          + '语气轻松，像随手一记，可以有一点调侃。'
+          + (S.isBirthday() ? '今天是你生日。' : '') + '\n'
+          + '可以写小倒霉：咖啡洒了、被门夹了手、伞被风吹翻、排了半天队发现关门了。'
+          + '禁止内容：旧伤、右臂、那只手、伤口、旧疾，一个字都不许提；也不要写情绪低落、孤独。'
+          + '只写生活里具体的小事。';
         let text = '';
         if (S.isDemo()) {
           text = ['舰桥的灯还没关，星海比昨天安静。', '桌上的苹果又削成兔子了，某人不在。', '阴天，右臂有点吵。'].sort(() => Math.random() - 0.5)[0];
@@ -4218,6 +4405,22 @@ window.Social = (function () {
           });
         }
         text = String(text).replace(/\[\[\s*(photo|voice|tone)[^\]]*\]\]/gi, '').trim();
+        const BAD = /(旧伤|右臂|那只手|伤口|旧疾|疤|缝针|骨头|骨裂|复发|神经|截肢|孤独|崩溃|抑郁)/;
+        if (BAD.test(text)) {
+          text = await API.chatStream({
+            system: S.systemPrompt(),
+            messages: [{ role: 'user', content: '（重写一条朋友圈）上次那条提到了旧伤或那只手，重写：只写今天生活里的一件小事，40~60 字，轻松；可以有小倒霉，但一个字都不许提旧伤、右臂、手。' }],
+            maxTokens: 160
+          });
+          text = String(text).replace(/\[\[\s*(photo|voice|tone)[^\]]*\]\]/gi, '').trim();
+        }
+        if (BAD.test(text) || !text) {
+          text = ['今天食堂的排骨炖得有点过火，不过我还是吃完了两碗。',
+                  '早上路过码头，有只猫蹲在缆绳上，谁都不怕。',
+                  '刚把窗户擦干净，外面那片云看着像你。',
+                  '买咖啡的时候盖子没扣好，洒了半杯在袖子上，算了。',
+                  '楼下那家面馆换了老板，汤头淡了点，下次带你换一家。'].sort(() => Math.random() - 0.5)[0];
+        }
         const m = {
           id: U.uid(), ts: Date.now(), text, img: '', liked: false, comments: []
         };
@@ -5767,6 +5970,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 14:04";</script>
+<script>window.__BUILD__="12-13 14:14";</script>
 </body>
 </html>
