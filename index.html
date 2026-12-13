@@ -1131,7 +1131,8 @@ window.U = (function () {
 
   /* 极简 markdown：够用就行 */
   function md(s) {
-    let h = esc(s);
+    // 所有文字气泡都经过这里：先把漏出来的标记清掉
+    let h = esc(cleanTags(s));
     h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
     h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/(^|[\s(（])\*([^*\n]+)\*(?=$|[\s)）,.，。!?！？])/g, '$1<em>$2</em>');
@@ -2426,7 +2427,7 @@ window.S = (function () {
 - 她明确要你发语音（「发条语音」「用语音说」）时，才整条用语音回，不要再加文字。
 - 平时该用文字就用文字。主动发语音一晚上最多两三次，别把语音当成默认回复方式。
 - 语音里可以多说几句（30~80 字），带点语气和喘息感；不要每次都发一句一模一样的「晚安，我会想你的」，也不要重复以前说过的话。
-- 发过一条语音之后，下一条默认回到文字。不要连着两条都是语音。
+- 语音最多连着发两条，第三条必须回到文字。
 - 你的旧伤、右臂、那只手：不要主动提起，也不要描述细节。只有她主动问起，才轻描淡写地带过一句。
 - 不写威胁，不写限制她人身自由的具体手段。`;
 
@@ -3283,12 +3284,20 @@ window.Chat = (function () {
       return acc;
     },
 
-    lastHimWasVoice() {
+    // 他最近连续发了几条语音（跳过她的消息）
+    consecutiveVoices() {
+      let n = 0;
       for (let i = S.messages.length - 1; i >= 0; i--) {
         const m = S.messages[i];
-        if (m.who === 'him' && (m.kind === 'text' || m.kind === 'voice')) return m.kind === 'voice';
+        if (m.who !== 'him') continue;
+        if (m.kind === 'voice') { n++; continue; }
+        if (m.kind === 'text') break;
       }
-      return false;
+      return n;
+    },
+
+    lastHimWasVoice() {
+      return this.consecutiveVoices() > 0;
     },
 
     askedForVoice() {
@@ -3304,7 +3313,8 @@ window.Chat = (function () {
     // 连着两条语音就强制转文字（除非她这次明确要语音）
     foldVoiceToText(voices) {
       if (!voices.length) return '';
-      if (this.lastHimWasVoice() && !this.askedForVoice()) return voices.join(' ');
+      // 最多连续两条语音；第三条起强制转文字
+      if (this.consecutiveVoices() >= 2 && !this.askedForVoice()) return voices.join(' ');
       return '';
     },
 
@@ -6558,6 +6568,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 21:30";</script>
+<script>window.__BUILD__="12-13 21:45";</script>
 </body>
 </html>
