@@ -1775,20 +1775,77 @@ window.API = (function () {
     try { speechSynthesis.speak(u); } catch (_) { onEnd && onEnd(); }
   }
 
+  /* ---------------- 录音转 WAV ---------------- */
+  async function toWav(blob) {
+    try {
+      const buf = await blob.arrayBuffer();
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const audio = await ctx.decodeAudioData(buf);
+      const rate = 16000;
+      const len = Math.floor(audio.duration * rate);
+      const off = ctx.createOfflineAudioContext ? null : null;
+      // 手动降采样到 16k 单声道
+      const ch = audio.getChannelData(0);
+      const data = new Float32Array(len);
+      const ratio = audio.sampleRate / rate;
+      for (let i = 0; i < len; i++) {
+        const s = Math.floor(i * ratio);
+        data[i] = ch[s] || 0;
+      }
+      try { ctx.close(); } catch (_) { }
+      const bufOut = new ArrayBuffer(44 + len * 2);
+      const view = new DataView(bufOut);
+      const wstr = (o, t) => { for (let i = 0; i < t.length; i++) view.setUint8(o + i, t.charCodeAt(i)); };
+      wstr(0, 'RIFF'); view.setUint32(4, 36 + len * 2, true); wstr(8, 'WAVE');
+      wstr(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true); view.setUint32(24, rate, true);
+      view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      wstr(36, 'data'); view.setUint32(40, len * 2, true);
+      let o = 44;
+      for (let i = 0; i < len; i++) {
+        const v = Math.max(-1, Math.min(1, data[i]));
+        view.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+        o += 2;
+      }
+      return new Blob([bufOut], { type: 'audio/wav' });
+    } catch (e) {
+      return blob; // 转不了就用原文件
+    }
+  }
+
   /* ---------------- 语音识别（后端版） ---------------- */
   async function transcribe(blob) {
     const c = cfg();
+    const wav = await toWav(blob);
+    const sfKey = c.sttKey || c.imageKey;
+    const targets = [];
+    if (sfKey) {
+      targets.push({ base: SF_BASE, key: sfKey, model: c.sttModel && /whisper/i.test(c.sttModel) ? 'FunAudioLLM/SenseVoiceSmall' : (c.sttModel || 'FunAudioLLM/SenseVoiceSmall'), file: 'voice.wav', type: 'audio/wav' });
+    }
     const base = c.sttBase || c.apiBase;
-    if (!base) throw new Error('还没配语音识别接口');
-    const fd = new FormData();
-    fd.append('file', blob, 'voice.webm');
-    fd.append('model', c.sttModel || 'whisper-1');
-    const h = {};
-    if (c.sttKey || c.apiKey) h['Authorization'] = 'Bearer ' + (c.sttKey || c.apiKey);
-    const res = await fetch(join(base, '/audio/transcriptions'), { method: 'POST', headers: h, body: fd });
-    if (!res.ok) throw new Error(await readError(res));
-    const data = await res.json().catch(() => null);
-    return (data && (data.text || data.transcript)) || '';
+    if (base) {
+      targets.push({ base, key: c.sttKey || c.apiKey, model: c.sttModel || 'whisper-1', file: 'voice.wav', type: 'audio/wav' });
+    }
+    if (!targets.length) throw new Error('还没配语音识别接口');
+    let lastErr = null;
+    for (const t of targets) {
+      try {
+        const fd = new FormData();
+        fd.append('file', wav, t.file);
+        fd.append('model', t.model);
+        const h = {};
+        if (t.key) h['Authorization'] = 'Bearer ' + t.key;
+        const res = await fetch(join(t.base, '/audio/transcriptions'), { method: 'POST', headers: h, body: fd });
+        if (!res.ok) { lastErr = new Error(await readError(res)); continue; }
+        const data = await res.json().catch(() => null);
+        const txt = (data && (data.text || data.transcript)) || '';
+        if (txt.trim()) return txt.trim();
+        lastErr = new Error('识别结果为空');
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('识别失败');
   }
 
   function blobToDataUrl(blob) {
@@ -1989,7 +2046,7 @@ window.S = (function () {
       ttsVoice: 'alloy',
       ttsRate: 1,
       pitch: 1,
-      sttEngine: 'browser',
+      sttEngine: 'record',
       sttBase: '',
       sttKey: '',
       sttModel: 'whisper-1',
@@ -3133,14 +3190,15 @@ window.Call = (function () {
         return;
       }
       const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      const useApi = S.cfg.sttEngine === 'api' && !!(S.cfg.sttBase || S.cfg.apiBase);
+      const useRecord = S.cfg.sttEngine === 'record' || S.cfg.sttEngine === 'api';
 
-      if (useApi || !Rec) {
-        if (!Rec && !useApi) {
-          this.caption('这个浏览器不支持语音识别，用「发消息」吧');
-          return;
-        }
+      if (useRecord) {
         this.startRecording();
+        return;
+      }
+
+      if (!Rec) {
+        this.caption('这个浏览器不支持语音识别，去设置里把「语音识别」改成「录音上传」');
         return;
       }
       this.startSR(Rec);
@@ -3167,15 +3225,29 @@ window.Call = (function () {
         this.caption(txt);
       };
       rec.onerror = ev => {
-        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        const e = ev.error || '';
+        if (e === 'not-allowed' || e === 'service-not-allowed') {
+          this.caption('麦克风被拒绝了：去地址栏左边的锁图标 → 网站设置 → 麦克风 → 允许');
           U.toast(U.micHint(), 3200);
-        } else if (ev.error === 'no-speech') {
-          // 正常情况，忽略
-        } else if (ev.error === 'network') {
-          U.toast('语音识别连不上网');
+        } else if (e === 'no-speech') {
+          this.caption('没听到声音，靠近一点再说一次');
+        } else if (e === 'network') {
+          this.caption('实时识别连不上服务器（国内基本要能连 Google）。去设置改成「录音上传识别」就能用。');
+        } else if (e === 'audio-capture') {
+          this.caption('麦克风被别的应用占用了，关掉通话类 App 再试');
+        } else {
+          this.caption('识别出错：' + e);
         }
       };
+      clearTimeout(this._srWatch);
+      this._srWatch = setTimeout(() => {
+        if (this.state === 'listening' && !this.srText) {
+          this.caption('还没听到声音…说话大点声，或者看看麦克风权限');
+        }
+      }, 3500);
+
       rec.onend = () => {
+        clearTimeout(this._srWatch);
         this.rec = null;
         const txt = (this.srFinal || this.srText || '').trim();
         this.srText = this.srFinal = '';
@@ -3222,33 +3294,72 @@ window.Call = (function () {
         const mr = new MediaRecorder(stream);
         this.chunks = [];
         this.mr = mr;
+
+        // 静音检测：说完 1.2 秒自动停，不用再点第二下
+        let speechSeen = false;
+        let silenceMs = 0;
+        let ac = null;
+        try {
+          ac = new (window.AudioContext || window.webkitAudioContext)();
+          const src = ac.createMediaStreamSource(stream);
+          const an = ac.createAnalyser();
+          an.fftSize = 512;
+          src.connect(an);
+          const buf = new Uint8Array(an.frequencyBinCount);
+          this._vad = setInterval(() => {
+            an.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = (buf[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            if (rms > 0.02) { speechSeen = true; silenceMs = 0; }
+            else if (speechSeen) { silenceMs += 120; }
+            if (silenceMs > 1200 && mr.state === 'recording') {
+              try { mr.stop(); } catch (_) { }
+            }
+          }, 120);
+        } catch (_) { }
+
         mr.ondataavailable = e => { if (e.data.size) this.chunks.push(e.data); };
         mr.onstop = async () => {
+          clearInterval(this._vad);
+          this._vad = null;
           stream.getTracks().forEach(t => t.stop());
+          if (ac) { try { ac.close(); } catch (_) { } }
           this.mr = null;
+          this.state = 'thinking';
+          this.render();
           const blob = new Blob(this.chunks, { type: 'audio/webm' });
           this.chunks = [];
           if (!this.active || blob.size < 1200) {
             this.state = 'connected'; this.render();
+            this.caption('这次没录到什么，再点一下试试');
             return;
           }
-          this.state = 'thinking'; this.render();
-          this.caption('在听写…');
+          this.caption('听写中…');
           try {
             const txt = await API.transcribe(blob);
-            if (txt.trim()) this.hear(txt.trim());
-            else { this.state = 'connected'; this.render(); this.caption('没听清，再说一次？'); }
+            if (txt && txt.trim()) {
+              this.hear(txt.trim());
+            } else {
+              this.state = 'connected'; this.render();
+              this.caption('没听清，再说一次？');
+            }
           } catch (e) {
             this.state = 'connected'; this.render();
-            this.caption('识别失败：' + (e.message || ''));
+            this.caption('识别失败：' + (e.message || '') + '（检查语音 Key 或接口）');
           }
         };
         mr.start();
         this.state = 'listening';
         this.render();
-        this.caption('录音中…松开发送');
+        this.caption('在录，说完自动发…');
       } catch (e) {
-        this.caption('麦克风打不开：' + (e.message || '需要 https 或 localhost'));
+        this.state = 'connected';
+        this.render();
+        this.caption('麦克风打不开：' + (e.message || '') + '（检查 Chrome 的麦克风权限）');
       }
     },
 
@@ -4592,9 +4703,9 @@ window.Panels = (function () {
         };
         syncEngine();
 
-        this.selectRow(s, '语音识别', '通话时怎么听懂你说话', 'sttEngine', [
-          { v: 'browser', t: '浏览器识别（快，需要联网）' },
-          { v: 'api', t: '上传录音识别（whisper 等）' }
+        this.selectRow(s, '语音识别', '想要边说边转就用浏览器识别（要能连 Google）；不行就用录音上传', 'sttEngine', [
+          { v: 'browser', t: '实时识别 · 浏览器自带（要能连 Google）' },
+          { v: 'record', t: '录音上传识别（稳定，慢 1~2 秒）' }
         ]);
         this.fld(s, '识别接口地址', 'sttBase', { placeholder: '留空则用对话接口' });
         this.fld(s, '识别模型', 'sttModel', { placeholder: 'whisper-1' });
@@ -4931,6 +5042,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 11:35";</script>
+<script>window.__BUILD__="12-13 11:51";</script>
 </body>
 </html>
