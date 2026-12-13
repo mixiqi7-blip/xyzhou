@@ -962,6 +962,14 @@ select{
 }
 .hub-card:hover{transform:none}
 
+.fav-list{padding:6px 16px 30px;display:flex;flex-direction:column;gap:9px}
+.fav-item{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:15px;background:rgba(255,255,255,.92);border:1px solid rgba(255,180,205,.35)}
+.fav-play{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(140deg,#ffe2ee,#ffc3db);color:#c9607f;flex:none}
+.fav-play svg{width:14px;height:14px}
+.fav-txt{flex:1;font-size:13.5px;line-height:1.5;color:#5a4048}
+.fav-del{font-family:inherit;font-size:11.5px;color:#c08a9a;background:none;border:0;padding:4px 6px}
+.moments-empty{white-space:pre-line}
+
 </style>
 </head>
 <body>
@@ -1865,7 +1873,57 @@ window.API = (function () {
     return out;
   }
 
+  /* ---------- 语音缓存：同一段话只合成一次 ---------- */
+  const ttsMem = new Map();
+  async function blobToB64(blob) {
+    return await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result).split(',')[1] || '');
+      fr.onerror = rej;
+      fr.readAsDataURL(blob);
+    });
+  }
+  function b64ToBlob(b64, type) {
+    const bin = atob(b64);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Blob([u], { type: type || 'audio/mpeg' });
+  }
+  function ttsKey(text, voice) {
+    const c = cfg();
+    return [String(text).trim(), voice || c.volcVoice || '', c.volcResource || '', c.ttsEngine || '', c.ttsRate || 1].join('|');
+  }
+
   async function ttsBlob(text, voiceOverride) {
+    const c = cfg();
+    const key = ttsKey(text, voiceOverride);
+    if (ttsMem.has(key)) return ttsMem.get(key);
+    try {
+      const store = (await DB.get('ttscache', {})) || {};
+      if (store[key] && store[key].b64) {
+        const blob = b64ToBlob(store[key].b64, store[key].type);
+        ttsMem.set(key, blob);
+        return blob;
+      }
+    } catch (_) { }
+    const blob = await _ttsBlobRaw(text, voiceOverride);
+    try { ttsMem.set(key, blob); } catch (_) { }
+    try {
+      const store = (await DB.get('ttscache', {})) || {};
+      if (blob && blob.size) {
+        store[key] = { b64: await blobToB64(blob), type: blob.type || 'audio/mpeg', ts: Date.now() };
+        const keys = Object.keys(store);
+        if (keys.length > 160) {
+          keys.sort((a, b) => (store[a].ts || 0) - (store[b].ts || 0));
+          for (let i = 0; i < keys.length - 160; i++) delete store[keys[i]];
+        }
+        DB.set('ttscache', store);
+      }
+    } catch (_) { }
+    return blob;
+  }
+
+  async function _ttsBlobRaw(text, voiceOverride) {
     const c = cfg();
     if (c.ttsEngine === 'volc') return volcTts(text, null, null, voiceOverride);
     const base = c.ttsBase || c.apiBase;
@@ -2287,6 +2345,7 @@ window.S = (function () {
     },
     messages: [],
     memories: [],
+    voices: [],
     capsules: [],
     moments: [],
     meta: { affection: 58, createdAt: Date.now(), lastSeen: 0, lastCallAt: 0, lastCallOfferAt: 0, lastMomentAt: 0 }
@@ -2308,6 +2367,7 @@ window.S = (function () {
 
       this.messages = (await DB.get('messages', [])) || [];
       this.memories = (await DB.get('memories', [])) || [];
+      this.voices = (await DB.get('voices', [])) || [];
       this.capsules = (await DB.get('capsules', [])) || [];
       this.moments = (await DB.get('moments', [])) || [];
       this.meta = Object.assign(structuredClone(D.meta), (await DB.get('meta', null)) || {});
@@ -2329,7 +2389,8 @@ window.S = (function () {
       DB.set('config', this.cfg);
       DB.set('messages', this.messages.slice(-400));
       DB.set('memories', this.memories);
-      DB.set('capsules', this.capsules);
+      DB.set('voices', this.voices);
+    DB.set('capsules', this.capsules);
       DB.set('moments', this.moments);
       DB.set('meta', this.meta);
     },
@@ -3222,12 +3283,20 @@ window.Chat = (function () {
             { key: 'speak', label: '让他念出来', icon: 'sound' }
           ];
           if (m.img) items.push({ key: 'photo', label: '存下这张照片', icon: 'photo' });
+          if (m.kind === 'voice') items.push({ key: 'fav', label: '收藏这条语音', icon: 'heart' });
           items.push({ key: 'del', label: '删除这条', icon: 'trash', danger: true });
           const act = await U.actionSheet(items);
           if (!act) return;
           if (act === 'copy') U.copy(m.kind === 'image' ? (m.text || '') : m.text);
           if (act === 'speak') API.speak(m.text);
           if (act === 'photo' && m.img) this.downloadImage(m.img);
+          if (act === 'fav') {
+            S.voices = S.voices || [];
+            if (S.voices.some(x => x.text === m.text)) { U.toast('已经收藏过了'); return; }
+            S.voices.push({ id: m.id, text: m.text, tone: m.tone || '', ts: Date.now() });
+            S.save();
+            U.toast('收藏了');
+          }
           if (act === 'del') {
             S.delMsg(m.id);
             node.remove();
@@ -4209,7 +4278,7 @@ window.Social = (function () {
         card.onclick = () => {
           if (it.key === 'moments') this.openMoments();
           else if (it.key === 'capsule') this.openCapsule();
-          else U.toast('语音收藏还没做，先记着');
+          else if (it.key === 'voice') this.openVoices();
         };
         grid.appendChild(card);
       });
@@ -4217,9 +4286,48 @@ window.Social = (function () {
       layer.appendChild(page);
     },
 
+    /* ---------------- 收藏的语音 ---------------- */
+    openVoices() {
+      const layer = U.$('#socialLayer');
+      layer.hidden = false;
+      layer.innerHTML = '';
+      const page = U.el('div', 'social-page');
+      const bar = U.el('div', 'social-bar');
+      const back = U.el('button', 'icon-btn ghost');
+      back.innerHTML = '<svg><use href="#i-chev"/></svg>';
+      back.onclick = () => this.openHub();
+      bar.appendChild(back);
+      bar.appendChild(U.el('h2', '', '他的声音'));
+      bar.appendChild(U.el('span', 'hub-spacer'));
+      page.appendChild(bar);
+
+      const list = U.el('div', 'fav-list');
+      const arr = (S.voices || []).slice().reverse();
+      if (!arr.length) {
+        list.appendChild(U.el('div', 'moments-empty', '还没有收藏的语音。\n在聊天里长按他的语音条，选「收藏这条语音」。'));
+      }
+      arr.forEach(v => {
+        const row = U.el('div', 'fav-item');
+        row.innerHTML = '<span class="fav-play"><svg><use href="#i-sound"/></svg></span>'
+          + '<span class="fav-txt">' + U.esc(v.text) + '</span>'
+          + '<button class="fav-del">删</button>';
+        row.querySelector('.fav-play').onclick = () => API.speak(v.text, { voice: Chat.voiceFor(v.tone) });
+        row.querySelector('.fav-txt').onclick = () => API.speak(v.text, { voice: Chat.voiceFor(v.tone) });
+        row.querySelector('.fav-del').onclick = () => {
+          S.voices = (S.voices || []).filter(x => x.id !== v.id);
+          S.save();
+          this.openVoices();
+        };
+        list.appendChild(row);
+      });
+      page.appendChild(list);
+      layer.appendChild(page);
+    },
+
     /* ---------------- 时间胶囊页面 ---------------- */
     openCapsule() {
       const layer = U.$('#socialLayer');
+      layer.hidden = false;
       layer.innerHTML = '';
       const page = U.el('div', 'social-page');
       const bar = U.el('div', 'social-bar');
@@ -5970,6 +6078,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 14:14";</script>
+<script>window.__BUILD__="12-13 14:22";</script>
 </body>
 </html>
