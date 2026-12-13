@@ -4707,6 +4707,40 @@ window.Panels = (function () {
           { v: 'browser', t: '实时识别 · 浏览器自带（要能连 Google）' },
           { v: 'record', t: '录音上传识别（稳定，慢 1~2 秒）' }
         ]);
+        const micRow = U.el('div', 'btns');
+        const micMsg = U.el('div', 'desc');
+        micMsg.style.minHeight = '16px';
+        const micBtn = this.button(micRow, '测试麦克风', '', async () => {
+          micBtn.disabled = true;
+          const label = micBtn.textContent;
+          micBtn.textContent = '测试中…';
+          micMsg.style.color = '';
+          micMsg.textContent = '正在申请麦克风…';
+          try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+              throw new Error('这个页面的环境不允许调用麦克风');
+            }
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            micMsg.textContent = '麦克风已打开，正在录音 1.5 秒…';
+            const mr = new MediaRecorder(stream);
+            const chunks = [];
+            mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+            await new Promise(res => { mr.onstop = res; mr.start(); setTimeout(() => mr.stop(), 1500); });
+            stream.getTracks().forEach(t => t.stop());
+            const size = chunks.reduce((n, c) => n + c.size, 0);
+            micMsg.style.color = '#63d69b';
+            micMsg.textContent = '✓ 麦克风正常，录到 ' + Math.round(size / 1024) + 'KB 音频';
+          } catch (e) {
+            micMsg.style.color = '#ff8f8f';
+            micMsg.textContent = '✗ ' + (e.name ? e.name + '：' : '') + (e.message || '打不开');
+          } finally {
+            micBtn.disabled = false;
+            micBtn.textContent = label;
+          }
+        });
+        s.appendChild(micRow);
+        s.appendChild(micMsg);
+
         this.fld(s, '识别接口地址', 'sttBase', { placeholder: '留空则用对话接口' });
         this.fld(s, '识别模型', 'sttModel', { placeholder: 'whisper-1' });
 
@@ -5042,6 +5076,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 11:51";</script>
+<script>window.__BUILD__="12-13 11:55";</script>
 </body>
 </html>
