@@ -1699,7 +1699,8 @@ window.API = (function () {
 
   function stripForSpeech(t) {
     return String(t || '')
-      .replace(/[\[【]{1,2}\s*(?:photo|图片|照片|voice|语音)[\s\S]{0,300}?[\]】]{1,2}/gi, '')
+      .replace(/\[\[[\s\S]{0,300}?\]\]/g, '')
+      .replace(/【[^】]{0,60}】/g, '')
       .replace(/【[^】]{0,60}】/g, '')
       .replace(/[（(][^）)]{0,40}[）)]/g, '')
       .replace(/\*[^*\n]{1,40}\*/g, '')
@@ -2396,6 +2397,8 @@ window.S = (function () {
 
       character: { name: '夏以昼', nick: '昼哥', avatar: '', persona: DEFAULT_PERSONA },
       relation: { startDate: '2024-09-27', birthday: '06-13' },
+      keepRecent: 30,          // 每次发给模型的最近消息条数
+      autoCompress: true,      // 自动压缩老对话
       chatBgImg: '',
       callBgImg: '',
       user: { name: '妹妹', avatar: '' },
@@ -2405,6 +2408,8 @@ window.S = (function () {
     messages: [],
     memories: [],
     voices: [],
+    summary: '',        // 老对话压缩成的记忆
+    summaryFrom: 0,     // 已经压缩到第几条消息
     capsules: [],
     moments: [],
     meta: { affection: 58, createdAt: Date.now(), lastSeen: 0, lastCallAt: 0, lastCallOfferAt: 0, lastMomentAt: 0 }
@@ -2427,6 +2432,8 @@ window.S = (function () {
       this.messages = (await DB.get('messages', [])) || [];
       this.memories = (await DB.get('memories', [])) || [];
       this.voices = (await DB.get('voices', [])) || [];
+      this.summary = (await DB.get('summary', '')) || '';
+      this.summaryFrom = (await DB.get('summaryFrom', 0)) || 0;
       this.capsules = (await DB.get('capsules', [])) || [];
       this.moments = (await DB.get('moments', [])) || [];
       this.meta = Object.assign(structuredClone(D.meta), (await DB.get('meta', null)) || {});
@@ -2516,6 +2523,9 @@ window.S = (function () {
         p += '\n\n【这一条由你主动发出】你突然想她了，或者想给她看点东西。' +
           '直接说，不要"在吗"，不要问她"怎么了"。像刚忙完一件事、随手拿起手机那样开口。';
       }
+      if (this.summary && String(this.summary).trim()) {
+        p += '\n\n【你们之前的事（摘要）】\n' + String(this.summary).trim();
+      }
       const presets = (c.voicePresets || []).filter(x => x && x.label);
       if (presets.length) {
         p += '\n\n【语气标签】你可以在回复最前面单独加一个标签，前端会用不同的嗓音念出来。可用：'
@@ -2527,9 +2537,11 @@ window.S = (function () {
 
     apiMessages() {
       const c = this.cfg;
-      const usable = this.messages
-        .filter(m => (m.kind === 'text' || m.kind === 'image') && m.text !== undefined && !m.typing && m.status !== 'failed' && m.text !== '__typing__')
-        .slice(-26);
+      const all = this.messages
+        .filter(m => (m.kind === 'text' || m.kind === 'image') && m.text !== undefined && !m.typing && m.status !== 'failed' && m.text !== '__typing__');
+      // 只发最近 N 条；更早的已经在摘要里
+      const keep = Math.max(8, Number(this.cfg.keepRecent) || 30);
+      const usable = all.slice(-keep);
 
       const items = usable.map(m => {
         const role = m.who === 'you' ? 'user' : 'assistant';
@@ -3032,9 +3044,18 @@ window.Chat = (function () {
       this.scrollDown(true);
       const bubble = pending.querySelector('.bubble');
 
+      let _paintT = 0, _paintRaf = 0, _paintLast = '';
       const paint = (txt) => {
-        bubble.innerHTML = U.md(txt);
-        this.scrollDown();
+        _paintLast = txt;
+        const now = Date.now();
+        if (now - _paintT < 60 && _paintRaf) return; // 最多 16fps
+        _paintT = now;
+        if (_paintRaf) cancelAnimationFrame(_paintRaf);
+        _paintRaf = requestAnimationFrame(() => {
+          _paintRaf = 0;
+          bubble.innerHTML = U.md(_paintLast);
+          this.scrollDown();
+        });
       };
 
       let raw = '';
@@ -3131,6 +3152,7 @@ window.Chat = (function () {
         this.busy = false;
         this.setHeaderTyping(false);
         this.scrollDown();
+        this.maybeAutoCompress();
       }
     },
 
@@ -3285,6 +3307,53 @@ window.Chat = (function () {
       await this.reply();
     },
 
+    maybeAutoCompress() {
+      if (!S.cfg.autoCompress || this._compressing) return;
+      const keep = Math.max(8, Number(S.cfg.keepRecent) || 30);
+      const all = S.messages.filter(m => m.kind === 'text' && m.text && !m.typing);
+      if (all.length - (S.summaryFrom || 0) > keep + 60) {
+        this._compressing = true;
+        this.compressContext(true).finally(() => { this._compressing = false; });
+      }
+    },
+
+    /* ---------- 压缩老对话 ---------- */
+    async compressContext(silent) {
+      const c = S.cfg;
+      const keep = Math.max(8, Number(c.keepRecent) || 30);
+      const all = S.messages.filter(m => m.kind === 'text' && m.text && !m.typing);
+      const end = Math.max(0, all.length - keep);
+      const from = S.summaryFrom || 0;
+      if (end - from < 8) {
+        if (!silent) U.toast('对话还不长，不用压缩');
+        return false;
+      }
+      const slice = all.slice(from, end).map(m => (m.who === 'you' ? '她：' : '他：') + m.text).join('\n');
+      const old = S.summary || '';
+      const prompt = (old ? '已有的记忆摘要：\n' + old + '\n\n' : '')
+        + '下面是你们更早的一段对话，把它和摘要合并，写成一段新的、简洁的记忆摘要（不超过 500 字）。'
+        + '只保留关于她的事、你们之间发生过的重要的事、约定、称呼和情绪变化。不要评价，不要条目化，用一段话。\n\n'
+        + slice.slice(-6000);
+      try {
+        if (!silent) U.toast('正在整理记忆…');
+        const out = S.isDemo()
+          ? (old + ' ' + slice.slice(0, 120)).trim()
+          : await API.chatStream({
+            system: '你在帮一个 AI 角色整理长期记忆。只输出摘要正文，不要解释。',
+            messages: [{ role: 'user', content: prompt }],
+            maxTokens: 700
+          });
+        S.summary = String(out).replace(/\[\[[\s\S]*?\]\]/g, '').trim().slice(0, 1200);
+        S.summaryFrom = end;
+        S.save();
+        if (!silent) U.toast('记忆整理好了');
+        return true;
+      } catch (e) {
+        if (!silent) U.toast('整理失败：' + (e.message || ''), 3200);
+        return false;
+      }
+    },
+
     /* ---------- 主动消息 ---------- */
     async greet(kind = 'hello') {
       if (this.busy || !S.loaded) return;
@@ -3296,7 +3365,15 @@ window.Chat = (function () {
       this.el.list.appendChild(pending);
       this.scrollDown(true);
       const bubble = pending.querySelector('.bubble');
-      const paint = t => { bubble.innerHTML = U.md(t); this.scrollDown(); };
+      let _p2 = 0, _r2 = 0, _l2 = '';
+      const paint = t => {
+        _l2 = t;
+        const now = Date.now();
+        if (now - _p2 < 60 && _r2) return;
+        _p2 = now;
+        if (_r2) cancelAnimationFrame(_r2);
+        _r2 = requestAnimationFrame(() => { _r2 = 0; bubble.innerHTML = U.md(_l2); this.scrollDown(); });
+      };
 
       const extra = kind === 'return'
         ? '\n\n【情况】她刚打开手机，你们有一阵没说话了。发一条，像随手拿起手机那样。'
@@ -4024,8 +4101,23 @@ window.Call = (function () {
       }
     },
 
-    say(text) {
+    cleanForCall(t) {
+      let x = String(t || '');
+      // 清掉所有标记：[[tone: …]]、【status：…】、语音/图片标记
+      x = x.replace(/\[\[[\s\S]{0,200}?\]\]/g, ' ');
+      x = x.replace(/[\[【][^\]】]{0,60}?(?:tone|status|voice|photo|语音|状态|图片)[^\]】]{0,60}?[\]】]/gi, ' ');
+      // 括号里的动作不念也不显示
+      x = x.replace(/[（(][^）)]{0,30}[）)]/g, '');
+      x = x.replace(/\s{2,}/g, ' ').trim();
+      return x || '……';
+    },
+
+    say(raw) {
       if (!this.active) return;
+      // 先抽出语气标签，按档位选音色；再把标签和括号动作清掉
+      const tp = window.Chat && Chat.splitTone ? Chat.splitTone(raw) : { text: raw, tone: '' };
+      const voice = window.Chat && Chat.voiceFor ? Chat.voiceFor(tp.tone) : '';
+      const text = this.cleanForCall(tp.text);
       this.state = 'speaking';
       this.render();
       this.caption(text);
@@ -4040,6 +4132,7 @@ window.Call = (function () {
       // 手机没装语音引擎时 onend 可能永远不来，兜个底
       const guard = setTimeout(done, U.clamp(2600 + String(text).length * 320, 4000, 22000));
       API.speak(text, {
+        voice: voice,
         muted: this.muted,
         onStart: () => { this.state = 'speaking'; this.render(); },
         onEnd: done
@@ -5986,6 +6079,32 @@ window.Panels = (function () {
           { v: 'dusk', t: '暮夜（深色）' }
         ], v => App.applyTheme(v));
 
+        /* 记忆压缩 */
+        const cs = this.sec(panel, '记忆与上下文');
+        this.fld(cs, '每次发给他的最近消息条数', 'keepRecent', {
+          type: 'number', number: true, inputmode: 'numeric',
+          hint: '默认 30。调小更快、更省；调大他能记住更多细节。'
+        });
+        this.switchRow(cs, '自动压缩老对话', '对话变长后自动把早期内容整理成摘要，保持回答速度', 'autoCompress');
+        const cbtn = U.el('div', 'btns');
+        this.button(cbtn, '现在压缩一次', '', async () => {
+          const ok = await Chat.compressContext(false);
+          if (ok) this.settings();
+        });
+        this.button(cbtn, '清空摘要', '', () => {
+          S.summary = '';
+          S.summaryFrom = 0;
+          S.save();
+          U.toast('摘要清空了');
+          this.settings();
+        });
+        cs.appendChild(cbtn);
+        const sumBox = U.el('div', 'desc');
+        sumBox.style.whiteSpace = 'pre-wrap';
+        sumBox.style.lineHeight = '1.6';
+        sumBox.textContent = S.summary ? ('当前摘要：\n' + S.summary) : '还没有压缩过的记忆。对话变长后会自动整理。';
+        cs.appendChild(sumBox);
+
         /* 数据 */
         s = this.sec(panel, '数据');
         const db = U.el('div', 'btns');
@@ -6312,6 +6431,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 17:21";</script>
+<script>window.__BUILD__="12-13 18:56";</script>
 </body>
 </html>
