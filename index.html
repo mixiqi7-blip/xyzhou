@@ -1455,7 +1455,10 @@ window.API = (function () {
 
   function stripForSpeech(t) {
     return String(t || '')
-      .replace(/\[\[\s*photo\s*[:：][^\]]*\]\]/gi, '')
+      .replace(/[\[【]{1,2}\s*(?:photo|图片|照片|voice|语音)[\s\S]{0,300}?[\]】]{1,2}/gi, '')
+      .replace(/【[^】]{0,60}】/g, '')
+      .replace(/[（(][^）)]{0,40}[）)]/g, '')
+      .replace(/\*[^*\n]{1,40}\*/g, '')
       .replace(/```[\s\S]*?```/g, '')
       .replace(/[*_`#>~]/g, '')
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -2249,9 +2252,8 @@ window.S = (function () {
 /* 聊天 */
 window.Chat = (function () {
   const PHOTO_RE = /\[\[\s*photo\s*[:：]\s*([^\]\n]+?)\s*\]\]/gi;
-  const VOICE_RE = /\[\[\s*voice\s*[:：]\s*([\s\S]{1,400}?)\s*\]\]/gi;
-  const VOICE_ALT = /\[\s*语音[^\]\n]{0,20}?[:：]\s*([\s\S]{1,400}?)\s*\]/g;
-  const PHOTO_ALT = /\[\s*(?:图片|照片)[^\]\n]*?[:：]\s*([^\]\n]+?)\s*\]/g;
+  const VOICE_ALT = /[\[【]{1,2}\s*(?:voice|语音)[^\]】\n]{0,24}?[:：]\s*([\s\S]{1,400}?)\s*[\]】]{1,2}/gi;
+  const PHOTO_ALT = /[\[【]{1,2}\s*(?:photo|图片|照片)[^\]】\n]{0,40}?[:：]\s*([\s\S]{1,300}?)\s*[\]】]{1,2}/gi;
   const CHIPS = [
     { t: '在干嘛呀' },
     { t: '今天好累' },
@@ -2744,7 +2746,6 @@ window.Chat = (function () {
     splitVoice(raw) {
       let text = String(raw || '');
       const voices = [];
-      text = text.replace(VOICE_RE, (_, v) => { voices.push(v.trim()); return ''; });
       text = text.replace(VOICE_ALT, (_, v) => { voices.push(v.trim()); return ''; });
       text = text.replace(/\n{3,}/g, '\n\n').trim();
       return { text, voices };
@@ -2753,9 +2754,8 @@ window.Chat = (function () {
     splitPhotos(raw) {
       let clean = String(raw || '');
       const photos = [];
-      clean = clean.replace(PHOTO_RE, (_, p) => { photos.push(p.trim()); return ''; });
       clean = clean.replace(PHOTO_ALT, (_, p) => { photos.push(p.trim()); return ''; });
-      clean = clean.replace(/\[\[\s*(voice|photo)[^\]]*\]\]/gi, '').trim();
+      clean = clean.replace(/[\[【]{1,2}\s*(?:voice|语音|photo|图片|照片)[\s\S]{0,300}?[\]】]{1,2}\s*$/gi, '').trim();
       clean = clean.replace(/\n{3,}/g, '\n\n').trim();
       return { clean, photos };
     },
@@ -5076,6 +5076,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 11:55";</script>
+<script>window.__BUILD__="12-13 12:01";</script>
 </body>
 </html>
