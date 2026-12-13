@@ -2213,7 +2213,8 @@ window.S = (function () {
       chatBgImg: '',
       callBgImg: '',
       user: { name: '妹妹', avatar: '' },
-      theme: 'pink'
+      theme: 'pink',
+      themeMigrated: false
     },
     messages: [],
     memories: [],
@@ -5435,8 +5436,9 @@ window.Panels = (function () {
         /* 外观 */
         s = this.sec(panel, '外观');
         this.selectRow(s, '主题', '', 'theme', [
-          { v: 'dusk', t: '暮夜（深色）' },
-          { v: 'dawn', t: '晨光（浅色）' }
+          { v: 'pink', t: '奶油粉（现在这套）' },
+          { v: 'dawn', t: '晨光（浅色）' },
+          { v: 'dusk', t: '暮夜（深色）' }
         ], v => App.applyTheme(v));
 
         /* 数据 */
@@ -5626,6 +5628,11 @@ window.App = (function () {
         U.toast('本地存储打不开，这次聊天不会保存');
       }
       API.cfg = S.cfg;
+      if (!S.cfg.themeMigrated) {
+        S.cfg.theme = 'pink';
+        S.cfg.themeMigrated = true;
+        try { S.save(); } catch (_) { }
+      }
       this.applyTheme(S.cfg.theme);
       A.applyBg();
 
@@ -5760,6 +5767,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 13:57";</script>
+<script>window.__BUILD__="12-13 14:04";</script>
 </body>
 </html>
