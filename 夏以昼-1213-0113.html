@@ -763,6 +763,8 @@ select{
 .bubble.gamecard .g-btns button:active{transform:scale(.96)}
 .bubble.gamecard.g-done{opacity:.75}
 
+.talk-btn.no-mic{background:rgba(255,255,255,.08);color:var(--dim);box-shadow:none;border:1px dashed var(--line-2)}
+
 </style>
 </head>
 <body>
@@ -2961,34 +2963,21 @@ window.Call = (function () {
       U.$('#btnKey').addEventListener('click', () => { this.hangup(); setTimeout(() => U.$('#input').focus(), 260); });
 
       const talk = this.el.talk;
-      let holding = false;
 
-      const down = e => {
-        if (e.cancelable) e.preventDefault();
-        if (!this.active || this.state === 'dialing') return;
-        if (holding || this.state === 'listening') return;
-        holding = true;
-        try { talk.setPointerCapture(e.pointerId); } catch (_) { }
-        this.beginTalk();
-      };
-
-      const up = e => {
-        if (!holding && this.state !== 'listening') return;
+      // 点一下开始说，再点一下把话发出去。
+      // 不依赖 pointerup —— 有些安卓浏览器会把松手事件吞掉。
+      const toggle = e => {
         if (e && e.cancelable) e.preventDefault();
-        holding = false;
-        this.endTalk();
+        if (!this.active || this.state === 'dialing') return;
+        if (this.state === 'listening') { this.endTalk(); return; }
+        if (this.state === 'speaking') API.stopSpeak();
+        if (this.state === 'thinking') return;
+        this.listen();
       };
 
-      talk.addEventListener('pointerdown', down);
-      talk.addEventListener('pointerup', up);
-      talk.addEventListener('pointercancel', up);
-      talk.addEventListener('lostpointercapture', up);
-      // 手指滑出按钮、或系统吞掉事件时兜底
-      window.addEventListener('pointerup', up);
-      window.addEventListener('pointercancel', up);
-      window.addEventListener('blur', () => { if (holding) up(null); });
+      talk.addEventListener('pointerdown', toggle);
+      talk.addEventListener('click', e => e.preventDefault());
       talk.addEventListener('contextmenu', e => e.preventDefault());
-      this._release = up;
     },
 
     async start() {
@@ -3017,6 +3006,28 @@ window.Call = (function () {
       this.startedAt = Date.now();
       this.el.timer.textContent = '00:00';
 
+      // 文件版拿不到麦克风，直接告诉她，别让她白按
+      const micOk = location.protocol !== 'file:' && !!window.isSecureContext;
+      this.micOk = micOk;
+      const lbl = this.el.talk.querySelector('span');
+      if (!micOk) {
+        if (lbl) lbl.textContent = '这版不能说话';
+        this.el.talk.classList.add('no-mic');
+        this.caption('这个版本只能听他说话。要能对着他说，得打开 github.io 那个网址。');
+      } else {
+        if (lbl) lbl.textContent = '点一下说话';
+        this.el.talk.classList.remove('no-mic');
+      }
+
+      // 提前要权限：授权框在接通前弹，就不会打断“按住说话”的手势
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          navigator.mediaDevices.getUserMedia({ audio: true })
+            .then(st => st.getTracks().forEach(t => t.stop()))
+            .catch(() => { });
+        }
+      } catch (_) { }
+
       await U.sleep(1100);
       if (!this.active) return;
       this.state = 'connected';
@@ -3039,7 +3050,7 @@ window.Call = (function () {
       const s = this.state;
       const map = {
         dialing: '正在接通…',
-        connected: this.auto ? '自动聆听中，直接说话就好' : '已接通 · 按住下面对我说',
+        connected: this.auto ? '自动聆听中，直接说话就好' : '已接通 · 点一下下方按钮说话',
         listening: '在听你说…',
         thinking: '他在想…',
         speaking: '他在说…'
@@ -3050,7 +3061,11 @@ window.Call = (function () {
       this.el.rings.classList.toggle('talking', s === 'speaking' || s === 'listening');
       this.el.talk.classList.toggle('live', s === 'listening');
       const label = this.el.talk.querySelector('span');
-      if (label) label.textContent = s === 'listening' ? '松开发送' : '按住说话';
+      if (label) {
+        if (this.micOk === false) label.textContent = '这版不能说话';
+        else if (s === 'listening') label.textContent = '说完点这里';
+        else label.textContent = '点一下说话';
+      }
     },
 
     caption(text, hold) {
@@ -3095,7 +3110,7 @@ window.Call = (function () {
     },
 
     endTalk() {
-      if (this.state === 'listening') this.caption('松手了，正在识别…');
+      if (this.state === 'listening') this.caption('好，我听听你说了什么…');
       this.stopListen();
       // 兜底：万一回调不来，2.5 秒后强制回到可说话状态
       clearTimeout(this._endGuard);
@@ -3323,6 +3338,8 @@ window.Call = (function () {
       setTimeout(() => { node.hidden = true; node.classList.remove('out'); }, 260);
       this.auto = false;
       this.muted = false;
+      this.micOk = null;
+      this.el.talk.classList.remove('no-mic');
       this.updateButtons();
       if (dur >= 8) U.toast('通话结束 · ' + U.fmtClock(dur));
     }
@@ -4914,6 +4931,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 02:37";</script>
+<script>window.__BUILD__="12-13 11:35";</script>
 </body>
 </html>
