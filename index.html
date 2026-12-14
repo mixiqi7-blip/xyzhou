@@ -1579,6 +1579,7 @@ window.API = (function () {
       try {
         const j = JSON.parse(t);
         msg = j.error?.message || j.message || j.error || '';
+        if (!msg) msg = JSON.stringify(j).slice(0, 200);
         if (typeof msg !== 'string') msg = JSON.stringify(msg);
       } catch (_) { msg = t.slice(0, 220); }
     } catch (_) { }
@@ -1745,12 +1746,14 @@ window.API = (function () {
     // 各家参数名不一样：OpenAI 用 size/n，硅基流动用 image_size/batch_size
     const ref = (opts.selfie && c.refPhoto) ? c.refPhoto : '';
     const model2 = ref && c.selfieModel ? c.selfieModel : model;
-    const useModel = ref ? model2 : model;
+    let useModel = ref ? model2 : model;
+    const altModels = ref ? ['Qwen/Qwen-Image-Edit', 'Qwen/Qwen-Image-Edit-2509'].filter(m => m !== useModel) : [];
+    // 硅基流动的 Edit 模型不支持 image_size / batch_size，只能传 model + prompt + image
     const stdBody = ref
-      ? { model: useModel, prompt, n: 1, size, image: ref }
+      ? { model: useModel, prompt, image: ref }
       : { model, prompt, n: 1, size };
     const sfBody = ref
-      ? { model: useModel, prompt, image_size: size, batch_size: 1, image: ref }
+      ? { model: useModel, prompt, image: ref }
       : { model, prompt, image_size: size, batch_size: 1 };
     const preferSf = /siliconflow/i.test(base) || String(model).includes('/');
     const bodies = preferSf ? [sfBody, stdBody] : [stdBody, sfBody];
@@ -1770,6 +1773,12 @@ window.API = (function () {
 
       if (!res.ok) {
         lastErr = new Error(await readError(res));
+        if (ref && altModels.length) {
+          useModel = altModels.shift();
+          bodies.forEach(b => { b.model = useModel; });
+          i--;                       // 重试一次这个 body
+          continue;
+        }
         if (res.status >= 500 || res.status === 401 || res.status === 403) break;
         continue; // 参数不对就换一种格式再试
       }
@@ -3760,6 +3769,18 @@ window.Chat = (function () {
         node.replaceWith(fresh);
         this.scrollDown();
       } catch (e) {
+        // 自拍失败就退回普通生成，别让整张图发不出来
+        if (selfie) {
+          try {
+            const url2 = await API.generateImage(full, { selfie: false });
+            S.patchMsg(m.id, { img: url2, status: 'ok' });
+            const f2 = this.msgEl(m, false);
+            f2.style.animation = 'none';
+            node.replaceWith(f2);
+            this.scrollDown();
+            return;
+          } catch (_) { }
+        }
         S.patchMsg(m.id, { status: 'failed', text: '（照片没发出来）' });
         const fresh = this.msgEl(m, false);
         fresh.style.animation = 'none';
@@ -6433,24 +6454,40 @@ window.Panels = (function () {
             const fr = new FileReader();
             fr.onload = async () => {
               try {
-                const data = await this.shrink ? null : null;
-                S.cfg.refPhoto = String(fr.result || '');
+                // 压到最长边 1024，避免请求太大被接口忽略
+                const img = new Image();
+                await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = String(fr.result || ''); });
+                const max = 1024;
+                const sc = Math.min(1, max / Math.max(img.width, img.height));
+                const w = Math.round(img.width * sc), h = Math.round(img.height * sc);
+                const cv = document.createElement('canvas');
+                cv.width = w; cv.height = h;
+                cv.getContext('2d').drawImage(img, 0, 0, w, h);
+                S.cfg.refPhoto = cv.toDataURL('image/jpeg', 0.85);
                 S.save();
                 refMsg.style.color = '#63d69b';
-                refMsg.textContent = '✓ 已保存参考照片（之后他发图都会带上它）';
+                refMsg.textContent = '✓ 已保存参考照片（' + w + '×' + h + '）';
               } catch (e) {
                 refMsg.style.color = '#ff8f8f';
-                refMsg.textContent = '✗ ' + (e.message || '');
+                refMsg.textContent = '✗ ' + (e.message || '读图失败');
               }
             };
             fr.readAsDataURL(f);
           };
           inp.click();
         });
-        this.button(refRow, '清空', '', () => {
-          S.cfg.refPhoto = '';
-          S.save();
-          refMsg.textContent = '参考照片已清空';
+        this.button(refRow, '测试自拍', '', async () => {
+          refMsg.style.color = '';
+          refMsg.textContent = '正在用参考图出图…';
+          try {
+            const url = await API.generateImage('in the bridge, looking at the stars, 2.5d, cinematic lighting',
+              { selfie: true });
+            refMsg.style.color = '#63d69b';
+            refMsg.innerHTML = '✓ 出图成功 <img src="' + url + '" style="width:70px;border-radius:8px;display:block;margin-top:6px">';
+          } catch (e) {
+            refMsg.style.color = '#ff8f8f';
+            refMsg.textContent = '✗ ' + (e.message || '');
+          }
         });
         s.appendChild(refRow);
         s.appendChild(refMsg);
@@ -7377,6 +7414,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 18:38";</script>
+<script>window.__BUILD__="12-14 18:48";</script>
 </body>
 </html>
