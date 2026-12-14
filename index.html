@@ -219,6 +219,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   transition:color .2s;
 }
+.who-meta p#topStatus{font-size:12.5px;color:var(--ink-2)}
+[data-theme="pink"] .who-meta p#topStatus{color:#8a6a76}
 .who-meta p.typing{color:var(--amber)}
 .top-actions{display:flex;gap:2px;flex:none}
 .icon-btn{
@@ -994,6 +996,18 @@ select{
 .food-actions{padding:0 16px 26px;display:flex;flex-direction:column;gap:9px}
 .food-ok{background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52;border:0;font-weight:600}
 .food-no{background:#fff;color:#a97d8b;border:1px solid #ffdce8}
+
+/* 他的视频 */
+.vid-list{padding:6px 16px 30px;display:flex;flex-direction:column;gap:9px}
+.vid-item{display:flex;align-items:center;gap:10px;padding:13px 14px;border-radius:15px;background:rgba(255,255,255,.92);border:1px solid rgba(255,180,205,.35)}
+.vid-item:active{transform:scale(.99)}
+.vid-info{flex:1;min-width:0}
+.vid-name{font-size:13.5px;color:#5a4048;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vid-meta{font-size:11px;color:#b0959d;margin-top:3px}
+.vid-del{font-family:inherit;font-size:11.5px;color:#c08a9a;background:none;border:0;padding:4px 6px}
+.vid-player{position:fixed;inset:0;z-index:120;background:#000;display:flex;align-items:center;justify-content:center}
+.vid-el{width:100%;max-height:100%;object-fit:contain;background:#000}
+.vid-close{position:absolute;top:calc(14px + var(--safe-t));right:14px;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;border:0;font-size:16px;font-family:inherit}
 
 </style>
 </head>
@@ -1807,6 +1821,114 @@ window.API = (function () {
   }
 
   // 火山引擎 · 大模型语音合成（声音复刻）v3
+  /* ---------------- 火山 3.0：音色注册 ---------------- */
+  async function volcClone3(b64, format, name) {
+    const c = cfg();
+    const key = String(c.volcToken || '').trim();
+    if (!key) throw new Error('火山还差 API Key');
+    const base = String(c.volcBase3 || 'https://voice.cn-beijing.volces.com').replace(/\/+$/, '');
+    const body = {
+      speaker_id: 'custom_speaker_id',
+      custom_speaker_id: name,
+      audio: { data: b64, format: format || 'wav' },
+      language: 0,
+      extra_params: { enable_audio_denoise: true }
+    };
+    const h3 = { 'Content-Type': 'application/json', 'X-Api-Request-Id': U.uid() };
+    if (c.volcResource3) h3['X-Api-Resource-Id'] = c.volcResource3;
+    const res = await fetch(base + '/api/v3/tts/voice_clone?api_key=' + encodeURIComponent(key), {
+      method: 'POST',
+      headers: h3,
+      body: JSON.stringify(body)
+    });
+    const raw = await res.text();
+    let j = null;
+    try { j = JSON.parse(raw); } catch (_) { }
+    if (!res.ok) throw new Error('HTTP ' + res.status + '：' + (j ? (j.message || j.code) : raw.slice(0, 200)));
+    if (j && j.code && j.code !== 0) throw new Error('code ' + j.code + '：' + (j.message || ''));
+    return { name: name, raw: raw.slice(0, 200) };
+  }
+
+  /* ---------------- 火山 3.0（Seed TTS 3.0，HTTP 流式） ---------------- */
+  async function volcTts3(text, voiceOverride) {
+    const c = cfg();
+    const key = String(c.volcToken || '').trim();
+    const voice = String(voiceOverride || c.volcVoice3 || c.volcVoice || '').trim();
+    if (!key) throw new Error('火山还差 API Key');
+    if (!voice) throw new Error('3.0 还差音色 ID（3.0 的 S_ 音色）');
+    const base = String(c.volcBase3 || 'https://voice.cn-beijing.volces.com').replace(/\/+$/, '');
+    const url = base + '/api/v3/text-to-speech/' + encodeURIComponent(voice) + '/streaming';
+    const speed = U.clamp(Number(c.ttsRate) || 1, 0.5, 2);
+
+    const bodies = [
+      {
+        text: String(text || '').slice(0, 10000),
+        model_id: c.volcModel3 || 'doubao-seed-tts-3.0',
+        language_code: 'zh-CN',
+        output_format: { format: 'mp3', sample_rate: 24000, bit_rate: 64000 },
+        voice_settings: {
+          speed: speed,
+          similarity_boost: true,
+          fidelity_boost: true
+        },
+        enable_inline_tag: true,
+        text_normalization: true
+      }
+    ];
+
+    let last = null;
+    for (const body of bodies) {
+      let res;
+      try {
+        const h3 = { 'Content-Type': 'application/json', 'X-Api-Request-Id': U.uid() };
+        if (c.volcResource3) h3['X-Api-Resource-Id'] = c.volcResource3;
+        res = await fetch(url + '?api_key=' + encodeURIComponent(key), {
+          method: 'POST',
+          headers: h3,
+          body: JSON.stringify(body)
+        });
+      } catch (e) {
+        throw new Error('连不上火山 3.0：' + (e.message || '网络错误'));
+      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.startsWith('audio/')) return await res.blob();
+      const raw = await res.text();
+      if (!res.ok) { last = new Error('火山3.0 HTTP ' + res.status + '：' + raw.slice(0, 200)); continue; }
+
+      // JSONL：每行一个事件，音频在 data 字段（base64）
+      const chunks = [];
+      let err = '';
+      raw.split(/\r?\n/).forEach(line => {
+        const t = line.trim().replace(/^data:\s*/, '');
+        if (!t) return;
+        let j = null;
+        try { j = JSON.parse(t); } catch (_) { return; }
+        if (j.error) err = j.error.message || JSON.stringify(j.error).slice(0, 150);
+        if (j.data) chunks.push(j.data);
+        if (j.audio) chunks.push(j.audio);
+        if (j.result && j.result.data) chunks.push(j.result.data);
+      });
+      if (!chunks.length) {
+        last = new Error('火山3.0 没返回音频' + (err ? '：' + err : '：' + raw.slice(0, 180)));
+        continue;
+      }
+      const parts = [];
+      for (const ck of chunks) {
+        let b64 = String(ck).replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        try {
+          const bin = atob(b64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          parts.push(u8);
+        } catch (_) { }
+      }
+      if (!parts.length) { last = new Error('火山3.0 音频解码失败'); continue; }
+      return new Blob(parts, { type: 'audio/mpeg' });
+    }
+    throw last || new Error('火山3.0 合成失败');
+  }
+
   async function volcTts(text, ridOverride, modelOverride, voiceOverride) {
     const c = cfg();
     const appid = String(c.volcAppId || '').trim();
@@ -2003,7 +2125,9 @@ window.API = (function () {
 
   async function _ttsBlobRaw(text, voiceOverride) {
     const c = cfg();
-    if (c.ttsEngine === 'volc') return volcTts(text, null, null, voiceOverride);
+    if (c.ttsEngine === 'volc') {
+      return volcTts(text, null, null, voiceOverride);
+    }
     const base = c.ttsBase || c.apiBase;
     const key = c.ttsKey || c.apiKey;
     if (!base) throw new Error('还没填语音接口地址');
@@ -2161,6 +2285,57 @@ window.API = (function () {
     } catch (e) {
       return blob; // 转不了就用原文件
     }
+  }
+
+  /* ---------------- 天气 ---------------- */
+  const WCODE = {
+    0: '晴', 1: '晴间多云', 2: '多云', 3: '阴',
+    45: '有雾', 48: '有雾',
+    51: '毛毛雨', 53: '毛毛雨', 55: '毛毛雨',
+    61: '小雨', 63: '中雨', 65: '大雨',
+    66: '冻雨', 67: '冻雨',
+    71: '小雪', 73: '中雪', 75: '大雪', 77: '米雪',
+    80: '阵雨', 81: '阵雨', 82: '强阵雨',
+    85: '阵雪', 86: '阵雪',
+    95: '雷阵雨', 96: '雷阵雨伴冰雹', 99: '雷阵雨伴冰雹'
+  };
+
+  async function fetchWeather(city) {
+    const name = String(city || '').trim();
+    if (!name) throw new Error('先填城市');
+    let g;
+    try {
+      const gu = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&format=json&name=' + encodeURIComponent(name);
+      const gr = await fetch(gu);
+      if (!gr.ok) throw new Error('地理编码 HTTP ' + gr.status);
+      g = await gr.json();
+    } catch (e) {
+      throw new Error('查不到这个城市：' + (e.message || ''));
+    }
+    const hit = (g.results || [])[0];
+    if (!hit) throw new Error('查不到这个城市');
+    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + hit.latitude
+      + '&longitude=' + hit.longitude
+      + '&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m'
+      + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+      + '&timezone=auto&forecast_days=1';
+    const r = await fetch(u);
+    if (!r.ok) throw new Error('天气接口 HTTP ' + r.status);
+    const j = await r.json();
+    const cur = j.current || {};
+    const day = j.daily || {};
+    const desc = WCODE[cur.weather_code] || '未知';
+    return {
+      city: hit.name || name,
+      temp: Math.round(cur.temperature_2m),
+      desc: desc,
+      hum: Math.round(cur.relative_humidity_2m || 0),
+      wind: Math.round(cur.wind_speed_10m || 0),
+      hi: Math.round((day.temperature_2m_max || [0])[0]),
+      lo: Math.round((day.temperature_2m_min || [0])[0]),
+      rain: Math.round((day.precipitation_probability_max || [0])[0] || 0),
+      at: Date.now()
+    };
   }
 
   /* ---------------- 真实照片（图库搜索） ---------------- */
@@ -2321,6 +2496,8 @@ window.API = (function () {
 
   return {
     cfg: null,
+    fetchWeather,
+    volcClone3,
     searchPhoto,
     chatStream,
     listModels,
@@ -2417,6 +2594,12 @@ window.S = (function () {
 
 【九、聊天规则（必须遵守）】
 - 就像在微信上聊天：一次 2~4 句，40~90 字。她讲得多你可以多说，但不要写小作文。
+- 先回答她**最后那一句**。她说「在干嘛」就问什么答什么，不要接着说上一个话题。
+- 不要复述她的话，也不要复述你自己上一条说过的话。她已经看过了。
+- 不要解释自己的动作（「你说想听我笑，我就真笑出来了」这种一律不要）。
+- 反问要少。大半的回复**不要带问句**，就只是接一句、说一句。真要问，问具体的（「饭吃了没」），不要用「你呢」。
+- 绝对不要每条都问她、也不要连续两条都在问。她刚回答过你的问题，下一条就别再问。
+- 可以有半句话停住、有「嗯」「啧」「行吧」这种语气词，别每句都完整工整。
 - 不复述设定、不自报家门、不解释自己是谁。
 - 她难过时先接住情绪，不讲道理、不给建议。
 - 可以有一处极短的神态，用（）括起来，不超过 12 个字；不写长旁白。
@@ -2472,6 +2655,11 @@ window.S = (function () {
       volcToken: '',
       volcResource: 'seed-icl-2.0',
       volcVoice: '',
+      volcBase3: 'https://voice.cn-beijing.volces.com',
+      volcResource3: 'seed-icl-3.0',
+      volcModel3: 'doubao-seed-tts-3.0',
+      volcCloneName: 'xieyizhou01',
+      volcVoice3: '',
       voicePresets: [],
       ttsBase: '',
       ttsKey: '',
@@ -2492,6 +2680,8 @@ window.S = (function () {
 
       character: { name: '夏以昼', nick: '昼哥', avatar: '', persona: DEFAULT_PERSONA },
       relation: { startDate: '2024-09-27', birthday: '06-13' },
+      weatherOn: false,
+      city: '',
       extraLore: '',            // 额外设定资料（导入的 txt/md/json）
       keepRecent: 30,          // 每次发给模型的最近消息条数
       autoCompress: true,      // 自动压缩老对话
@@ -2508,7 +2698,7 @@ window.S = (function () {
     summaryFrom: 0,     // 已经压缩到第几条消息
     capsules: [],
     moments: [],
-    meta: { affection: 58, createdAt: Date.now(), lastSeen: 0, lastCallAt: 0, lastCallOfferAt: 0, lastMomentAt: 0 }
+    meta: { affection: 58, createdAt: Date.now(), lastSeen: 0, lastCallAt: 0, lastReportAt: 0, lastCallOfferAt: 0, lastMomentAt: 0 }
   };
 
   const S = {
@@ -2619,6 +2809,12 @@ window.S = (function () {
         p += '\n\n【这一条由你主动发出】你突然想她了，或者想给她看点东西。' +
           '直接说，不要"在吗"，不要问她"怎么了"。像刚忙完一件事、随手拿起手机那样开口。';
       }
+      const w = this.meta.weather;
+      if (c.weatherOn && w && Date.now() - w.at < 3 * 3600e3) {
+        p += '\n\n【她那里的天气】' + w.city + '，现在 ' + w.temp + '℃，' + w.desc
+          + '（今天 ' + w.lo + '~' + w.hi + '℃，降水概率 ' + w.rain + '%）。'
+          + '你可以自然地提一句（下雨提醒带伞、降温提醒加衣、热了提醒少出门），但不用每条都提。';
+      }
       if (c.extraLore && String(c.extraLore).trim()) {
         p += '\n\n【背景资料】（这是关于你和她的事实，可以自然引用，不要照抄，也不要背出来）\n'
           + String(c.extraLore).trim().slice(0, 6000)
@@ -2645,10 +2841,20 @@ window.S = (function () {
     apiMessages() {
       const c = this.cfg;
       const all = this.messages
-        .filter(m => (m.kind === 'text' || m.kind === 'image') && m.text !== undefined && !m.typing && m.status !== 'failed' && m.text !== '__typing__');
+        .filter(m => (m.kind === 'text' || m.kind === 'image' || m.kind === 'voice') && m.text !== undefined && !m.typing && m.status !== 'failed' && m.text !== '__typing__');
       // 只发最近 N 条；更早的已经在摘要里
       const keep = Math.max(8, Number(this.cfg.keepRecent) || 30);
       const usable = all.slice(-keep);
+
+      // 给最后一条加时间间隔提示，避免他把隔了几小时的话当连续对话
+      const last = usable[usable.length - 1];
+      let gapNote = '';
+      if (last && last.ts) {
+        const prev = usable[usable.length - 2];
+        const base = prev && prev.ts ? prev.ts : last.ts - 0;
+        const mins = Math.round((last.ts - base) / 60000);
+        if (mins >= 20) gapNote = '（距上次说话过了 ' + (mins >= 60 ? Math.round(mins / 60) + ' 小时' : mins + ' 分钟') + '）';
+      }
 
       const items = usable.map(m => {
         const role = m.who === 'you' ? 'user' : 'assistant';
@@ -2660,8 +2866,12 @@ window.S = (function () {
           } else {
             parts = [{ type: 'text', text: '[发了一张照片] ' + cap }];
           }
+        } else if (m.kind === 'voice') {
+          // 他的语音条要把内容算进上下文，否则模型以为自己没回过
+          parts = [{ type: 'text', text: '（语音）' + (m.text || '') }];
         } else {
-          parts = [{ type: 'text', text: m.text || '' }];
+          const pre = (gapNote && m === last && m.who === 'you') ? gapNote + ' ' : '';
+          parts = [{ type: 'text', text: pre + (m.text || '') }];
         }
         return { role, parts };
       });
@@ -2728,10 +2938,10 @@ window.S = (function () {
 
     placeOf(status) {
       const t = String(status || '');
-      if (/值班|开会|装备|机库|训练场|报告|舰队|任务/.test(t)) return '天行市 · 舰队总部';
-      if (/路上|开车|回去/.test(t)) return '天行市 · 高架';
-      if (/做饭|削苹果|家|洗澡|窗边|听歌|看文件/.test(t)) return '天行市 · 家';
-      if (/吃饭|休息|晒太阳|咖啡/.test(t)) return '天行市 · 就近';
+      if (/值班|开会|装备|机库|训练场|报告|舰队|任务/.test(t)) return '舰队总部';
+      if (/路上|开车|回去/.test(t)) return '回天行的路上';
+      if (/做饭|削苹果|家|洗澡|窗边|听歌|看文件/.test(t)) return '家里';
+      if (/吃饭|休息|晒太阳|咖啡/.test(t)) return '天行市';
       return '天行市';
     },
 
@@ -3074,6 +3284,22 @@ window.Chat = (function () {
     },
 
     /* ---------- 发送 ---------- */
+    // 长回复拆成 2~3 条短消息发出去，更像真人连发
+    splitBubbles(text) {
+      const t = String(text || '').trim();
+      if (t.length < 55) return [t];
+      const parts = t.match(/[^。！？!?\n]{1,60}[。！？!?]?/g) || [t];
+      const out = [];
+      let buf = '';
+      for (const p of parts) {
+        if ((buf + p).length > 42 && buf) { out.push(buf); buf = p; }
+        else buf += p;
+      }
+      if (buf) out.push(buf);
+      if (out.length <= 1) return [t];
+      return out.slice(0, 3).map(x => x.trim()).filter(Boolean);
+    },
+
     pushHis(text) {
       if (!text) return;
       const m = S.addMsg({ who: 'him', kind: 'text', text, demo: S.isDemo() });
@@ -3217,10 +3443,12 @@ window.Chat = (function () {
           if (S.cfg.autoSpeak) API.speak(vm.text, { voice: this.voiceFor(vm.tone) });
           return;
         }
+        const body = clean || (photos.length ? '给你看个东西。' : '…');
+        const bubbles = (!photos.length) ? this.splitBubbles(body) : [body];
         const m = S.addMsg({
           who: 'him',
           kind: 'text',
-          text: clean || (photos.length ? '给你看个东西。' : '…'),
+          text: bubbles[0],
           demo: S.isDemo(),
           tone: tp.tone
         });
@@ -3230,6 +3458,16 @@ window.Chat = (function () {
         bubble.innerHTML = U.md(m.text);
         this.bindLongPress(pending, m);
         S.bump(0.5);
+
+        // 剩下的几条，隔一会儿再冒出来
+        if (bubbles.length > 1) {
+          bubbles.slice(1).forEach((t, i) => {
+            setTimeout(() => {
+              const mm = S.addMsg({ who: 'him', kind: 'text', text: t, demo: S.isDemo(), tone: tp.tone });
+              this.appendMsg(mm);
+            }, 520 * (i + 1));
+          });
+        }
 
         if (photos.length && S.cfg.photoEnabled) {
           this.makePhoto(photos[0]);
@@ -3323,11 +3561,12 @@ window.Chat = (function () {
       if (!el) return;
       const st = S.statusNow();
       const days = S.daysTogether();
-      const parts = [st];
-      if (days > 0) parts.push('第 ' + days + ' 天');
-      el.textContent = parts.join(' · ');
+      el.textContent = st;
       const ph = U.$('#placeLine');
-      if (ph) ph.textContent = S.placeOf(st);
+      if (ph) {
+        const place = S.placeOf(st);
+        ph.textContent = (days > 0 ? '第 ' + days + ' 天 · ' : '') + place;
+      }
     },
 
     splitTone(raw) {
@@ -3430,6 +3669,50 @@ window.Chat = (function () {
       }
     },
 
+    /* ---------- 每两天汇报一次 ---------- */
+    async maybeReport() {
+      if (this.busy || !S.loaded) return;
+      const last = S.meta.lastReportAt || 0;
+      if (Date.now() - last < 2 * 864e5) return;
+      if (!S.messages.length) return;
+      S.meta.lastReportAt = Date.now();
+      S.save();
+      const pending = this.msgEl({ id: 'pending', who: 'him', kind: 'text', typing: true, ts: Date.now() }, true);
+      this.el.list.appendChild(pending);
+      this.scrollDown(true);
+      const bubble = pending.querySelector('.bubble');
+      const paint = t => { bubble.innerHTML = U.md(t); };
+      try {
+        let raw;
+        if (S.isDemo()) {
+          raw = '这两天舰队在跑例行航线，没什么事。倒是想起你说想吃那家面，等我回去带你去。';
+          paint(raw);
+        } else {
+          raw = await API.chatStream({
+            system: S.systemPrompt({ proactive: true }),
+            messages: S.apiMessages().concat([{
+              role: 'user',
+              content: '（她没说话。你想起有两天没跟她细说了，主动跟她讲讲这两天你都干了什么：2~3 句，50~90 字，'
+                + '要具体——跑了几次任务、见了谁、吃了什么、看到什么。不要问她在干嘛，就是汇报。'
+                + '如果之前答应过她什么，顺便提一句进度。）'
+            }]),
+            onDelta: (d, all) => paint(all),
+            maxTokens: 200
+          });
+        }
+        const tp = this.splitTone(raw);
+        const clean = this.splitPhotos(this.splitVoice(tp.text).text).clean;
+        const m = S.addMsg({ who: 'him', kind: 'text', text: clean || '这两天没什么事，就是想你了。', demo: S.isDemo() });
+        pending.dataset.id = m.id;
+        pending.style.animation = 'none';
+        bubble.innerHTML = U.md(m.text);
+        if (S.cfg.autoSpeak) API.speak(m.text);
+        this.scrollDown();
+      } catch (e) {
+        pending.remove();
+      }
+    },
+
     /* ---------- 压缩老对话 ---------- */
     async compressContext(silent) {
       const c = S.cfg;
@@ -3490,6 +3773,8 @@ window.Chat = (function () {
 
       const extra = kind === 'return'
         ? '\n\n【情况】她刚打开手机，你们有一阵没说话了。发一条，像随手拿起手机那样。'
+          + '\n【重要】翻一下你们的记录：如果你之前答应过她什么（比如「早上给你发消息」「晚上跟你说晚安」），现在就补上，'
+          + '第一句就提这件事；如果过了时间，就顺口解释一句（睡过了、刚忙完），不要装作没答应过。'
         : '\n\n【情况】这是今天的第一次开口。';
 
       try {
@@ -4698,7 +4983,8 @@ window.Social = (function () {
         { key: 'moments', icon: '#i-photo', title: '朋友圈', desc: '他最近发了什么' },
         { key: 'capsule', icon: '#i-bolt', title: '时间胶囊', desc: '写给未来的自己' },
         { key: 'voice', icon: '#i-sound', title: '他的声音', desc: '收藏的语音' },
-        { key: 'food', icon: '#i-bolt', title: '今天吃什么', desc: '翻张卡片决定' }
+        { key: 'food', icon: '#i-bolt', title: '今天吃什么', desc: '翻张卡片决定' },
+        { key: 'video', icon: '#i-photo', title: '他的视频', desc: '存一些片段' }
       ];
       items.forEach(it => {
         const card = U.el('button', 'hub-card');
@@ -4711,11 +4997,149 @@ window.Social = (function () {
           else if (it.key === 'capsule') this.openCapsule();
           else if (it.key === 'voice') this.openVoices();
           else if (it.key === 'food') { U.$('#socialLayer').hidden = true; Food.open(); }
+          else if (it.key === 'video') this.openVideos();
         };
         grid.appendChild(card);
       });
       page.appendChild(grid);
       layer.appendChild(page);
+    },
+
+    /* ---------------- 他的视频 ---------------- */
+    vidDB() {
+      if (this._vdb) return this._vdb;
+      this._vdb = new Promise((res, rej) => {
+        const rq = indexedDB.open('xyzhou-media', 1);
+        rq.onupgradeneeded = () => {
+          const db = rq.result;
+          if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos', { keyPath: 'id' });
+        };
+        rq.onsuccess = () => res(rq.result);
+        rq.onerror = () => rej(rq.error);
+      });
+      return this._vdb;
+    },
+
+    async vidList() {
+      try {
+        const db = await this.vidDB();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction('videos', 'readonly');
+          const rq = tx.objectStore('videos').getAll();
+          rq.onsuccess = () => res((rq.result || []).sort((a, b) => b.ts - a.ts));
+          rq.onerror = () => rej(rq.error);
+        });
+      } catch (e) { return []; }
+    },
+
+    async vidAdd(file) {
+      const db = await this.vidDB();
+      const rec = { id: U.uid(), name: file.name || '视频', size: file.size, type: file.type, ts: Date.now(), blob: file };
+      await new Promise((res, rej) => {
+        const tx = db.transaction('videos', 'readwrite');
+        const rq = tx.objectStore('videos').put(rec);
+        rq.onsuccess = () => res();
+        rq.onerror = () => rej(rq.error);
+      });
+      return rec;
+    },
+
+    async vidDel(id) {
+      const db = await this.vidDB();
+      await new Promise((res) => {
+        const tx = db.transaction('videos', 'readwrite');
+        tx.objectStore('videos').delete(id);
+        tx.oncomplete = () => res();
+      });
+    },
+
+    async openVideos() {
+      const layer = U.$('#socialLayer');
+      layer.hidden = false;
+      layer.innerHTML = '';
+      const page = U.el('div', 'social-page');
+      const bar = U.el('div', 'social-bar');
+      const back = U.el('button', 'icon-btn ghost');
+      back.innerHTML = '<svg><use href="#i-chev"/></svg>';
+      back.onclick = () => this.openHub();
+      bar.appendChild(back);
+      bar.appendChild(U.el('h2', '', '他的视频'));
+      bar.appendChild(U.el('span', 'hub-spacer'));
+      const addBtn = U.el('button', 'icon-btn ghost');
+      addBtn.innerHTML = '<svg><use href="#i-photo"/></svg>';
+      addBtn.onclick = () => pickFile();
+      bar.appendChild(addBtn);
+      page.appendChild(bar);
+
+      const list = U.el('div', 'vid-list');
+      page.appendChild(list);
+
+      const render = async () => {
+        list.innerHTML = '';
+        const arr = await this.vidList();
+        if (!arr.length) {
+          list.appendChild(U.el('div', 'moments-empty', '还没有视频。\n点右上角的图标，从相册选一段。'));
+          return;
+        }
+        arr.forEach(v => {
+          const row = U.el('div', 'vid-item');
+          const info = U.el('div', 'vid-info');
+          info.appendChild(U.el('div', 'vid-name', v.name));
+          info.appendChild(U.el('div', 'vid-meta', (v.size / 1048576).toFixed(1) + ' MB'));
+          const del = U.el('button', 'vid-del', '删');
+          del.onclick = async (e) => {
+            e.stopPropagation();
+            await this.vidDel(v.id);
+            render();
+          };
+          row.appendChild(info);
+          row.appendChild(del);
+          row.onclick = () => this.playVideo(v);
+          list.appendChild(row);
+        });
+      };
+
+      const pickFile = () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'video/*';
+        inp.onchange = async () => {
+          const f = inp.files && inp.files[0];
+          if (!f) return;
+          U.toast('正在保存…');
+          try {
+            await this.vidAdd(f);
+            U.toast('存好了');
+            render();
+          } catch (e) {
+            U.toast('存不下：' + (e.message || ''), 3200);
+          }
+        };
+        inp.click();
+      };
+
+      render();
+      layer.appendChild(page);
+    },
+
+    async playVideo(v) {
+      const url = URL.createObjectURL(v.blob);
+      const layer = U.el('div', 'vid-player');
+      const vd = document.createElement('video');
+      vd.src = url;
+      vd.controls = true;
+      vd.autoplay = true;
+      vd.playsInline = true;
+      vd.className = 'vid-el';
+      const close = U.el('button', 'vid-close', '✕');
+      close.onclick = () => {
+        try { vd.pause(); } catch (_) { }
+        URL.revokeObjectURL(url);
+        layer.remove();
+      };
+      layer.appendChild(vd);
+      layer.appendChild(close);
+      document.body.appendChild(layer);
     },
 
     /* ---------------- 收藏的语音 ---------------- */
@@ -6161,6 +6585,30 @@ window.Panels = (function () {
         s.appendChild(pb);
 
         /* 设定文件 */
+        /* 天气 */
+        const wx = this.sec(panel, '天气');
+        this.switchRow(wx, '让他知道你那儿天气', '开着之后他会提醒你带伞、加衣', 'weatherOn');
+        this.fld(wx, '你所在的城市', 'city', { placeholder: '例如 杭州' });
+        const wxRow = U.el('div', 'btns');
+        const wxMsg = U.el('div', 'desc');
+        wxMsg.style.minHeight = '16px';
+        this.button(wxRow, '现在查一次', '', async () => {
+          wxMsg.style.color = '';
+          wxMsg.textContent = '查询中…';
+          try {
+            const w = await API.fetchWeather(this.get('city'));
+            S.meta.weather = w;
+            S.save();
+            wxMsg.style.color = '#63d69b';
+            wxMsg.textContent = '✓ ' + w.city + ' ' + w.temp + '℃ ' + w.desc + '（' + w.lo + '~' + w.hi + '℃）';
+          } catch (e) {
+            wxMsg.style.color = '#ff8f8f';
+            wxMsg.textContent = '✗ ' + (e.message || '查询失败');
+          }
+        });
+        wx.appendChild(wxRow);
+        wx.appendChild(wxMsg);
+
         const lore = this.sec(panel, '设定资料');
         lore.appendChild(U.el('div', 'desc', '上传一段文字（txt / md / JSON 角色卡），他会一直记得里面的内容。适合放背景故事、你们之间发生过的事、他的语气习惯。'));
         const loreArea = document.createElement('textarea');
@@ -6462,6 +6910,9 @@ window.App = (function () {
       S.meta.lastSeen = Date.now();
       S.save();
 
+      setTimeout(() => A.refreshWeather(), 1800);
+      setTimeout(() => Chat.maybeReport && Chat.maybeReport(), 2600);
+      setInterval(() => A.refreshWeather(), 2 * 3600e3);
       this.loop();
       this.booted = true;
 
@@ -6475,6 +6926,7 @@ window.App = (function () {
         if (g > 3 * 3600e3 && !Chat.busy && Date.now() - (S.meta.lastGreet || 0) > 40 * 60e3) {
           S.meta.lastGreet = Date.now();
           Chat.greet('return');
+          setTimeout(() => Chat.maybeReport && Chat.maybeReport(), 3000);
         }
         S.meta.lastSeen = Date.now();
       });
@@ -6539,6 +6991,17 @@ window.App = (function () {
       }
     },
 
+    async refreshWeather() {
+      if (!S.cfg.weatherOn || !S.cfg.city) return;
+      const old = S.meta.weather;
+      if (old && Date.now() - old.at < 90 * 60e3) return;
+      try {
+        const w = await API.fetchWeather(S.cfg.city);
+        S.meta.weather = w;
+        S.save();
+      } catch (e) { }
+    },
+
     applyBg() {
       const A2 = window.ASSETS || {};
       const chat = S.cfg.chatBgImg || A2.chatBg || '';
@@ -6568,6 +7031,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-13 21:45";</script>
+<script>window.__BUILD__="12-14 17:33";</script>
 </body>
 </html>
