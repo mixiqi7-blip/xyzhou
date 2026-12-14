@@ -1027,6 +1027,15 @@ select{
 .draw-cap{flex:1;font-family:inherit;font-size:14px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,180,205,.55);background:#fff;outline:none;color:#5a4048}
 .draw-send{font-family:inherit;font-size:14px;font-weight:600;padding:0 20px;border-radius:14px;border:0;background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52}
 
+/* 选图后配文 */
+.photo-confirm{position:fixed;inset:0;z-index:115;background:rgba(40,22,30,.55);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px}
+.photo-box{width:100%;max-width:340px;background:#fffaf8;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 24px 60px -30px rgba(120,60,80,.8)}
+.photo-box img{width:100%;max-height:46vh;object-fit:contain;border-radius:14px;background:#f6eef0}
+.photo-cap{font-family:inherit;font-size:14px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,180,205,.55);background:#fff;outline:none;color:#5a4048}
+.photo-row{display:flex;gap:9px}
+.photo-cancel{flex:1;font-family:inherit;font-size:14px;padding:12px 0;border-radius:14px;border:1px solid rgba(255,180,205,.6);background:#fff;color:#9a7480}
+.photo-send{flex:1;font-family:inherit;font-size:14px;font-weight:600;padding:12px 0;border-radius:14px;border:0;background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52}
+
 </style>
 </head>
 <body>
@@ -3076,7 +3085,7 @@ window.Chat = (function () {
       U.$('#filePick').addEventListener('change', e => {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
-        if (f) this.sendImage(f);
+        if (f) this.confirmPhoto(f);
       });
 
       document.addEventListener('click', e => {
@@ -3348,6 +3357,43 @@ window.Chat = (function () {
       this.appendMsg(m);
       S.bump(0.8);
       await this.reply();
+    },
+
+    // 选完图先预览，可以配一句话再发
+    async confirmPhoto(file) {
+      let data;
+      try { data = await this.compress(file); }
+      catch (e) { U.toast('这张图打不开：' + (e.message || '')); return; }
+      const layer = U.el('div', 'photo-confirm');
+      const box = U.el('div', 'photo-box');
+      const img = document.createElement('img');
+      img.src = data;
+      box.appendChild(img);
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = '配一句话（可以不写）';
+      inp.className = 'photo-cap';
+      inp.value = this.el.input.value.trim();
+      box.appendChild(inp);
+      const row = U.el('div', 'photo-row');
+      const cancel = U.el('button', 'photo-cancel', '取消');
+      const send = U.el('button', 'photo-send', '发给他');
+      cancel.onclick = () => layer.remove();
+      send.onclick = async () => {
+        const cap = inp.value.trim();
+        layer.remove();
+        this.clearInput();
+        const m = S.addMsg({ who: 'you', kind: 'image', img: data, text: cap });
+        this.appendMsg(m);
+        S.bump(0.8);
+        await this.reply();
+      };
+      row.appendChild(cancel);
+      row.appendChild(send);
+      box.appendChild(row);
+      layer.appendChild(box);
+      document.body.appendChild(layer);
+      setTimeout(() => inp.focus(), 150);
     },
 
     async sendImage(file) {
@@ -7277,6 +7323,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 18:18";</script>
+<script>window.__BUILD__="12-14 18:34";</script>
 </body>
 </html>
