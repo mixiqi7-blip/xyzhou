@@ -2702,6 +2702,7 @@ window.S = (function () {
       imageSize: '1024x1024',
       refPhoto: '',
       selfieModel: 'Qwen/Qwen-Image-Edit',          // 他长什么样（生图时当参考）
+      doodleMode: true,        // true=让他画涂鸦(SVG)，false=让他生成图片
       imageEngine: 'sf',        // sf=硅基流动写实 / novel=NovelAI 2.5D
       novelBase: '',
       novelKey: '',
@@ -2886,7 +2887,14 @@ window.S = (function () {
           + String(c.extraLore).trim().slice(0, 6000)
           + '\n【冲突时】如果这段资料和上面的人设冲突，一律以上面的人设为准。';
       }
-      if (c.refPhoto) {
+      if (c.doodleMode) {
+        p += '\n\n【画画】现在你用的是涂鸦模式：想给她看什么，就自己画一张简笔涂鸦。'
+          + '格式：单独一行写 [[doodle: <svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">…</svg>]]。'
+          + '要求：白底、圆角；只用 rect/circle/line/path/polygon/text；颜色不超过 4 种，线条粗一点，风格像随手画的简笔画、有点笨拙的可爱；'
+          + '不要外链图片、不要 script、不要 defs 里的滤镜。图里最多写一两个词。'
+          + '不要再用 [[photo: …]] 或 [[selfie: …]] 了。\n'
+          + '  例外：只有她明确说「用 AI 画」「生成一张图」「要写实的照片」时，才改用 [[photo: …]]（此时会走 AI 生图）。';
+      } else if (c.refPhoto) {
         p += '\n\n【发图时的参考图】你发照片时会附上一张你的参考照片（那就是你本人）。'
           + '写 [[photo: …]] 时主要描述**场景和动作**，不要重复描述你的长相——长相会从参考图继承。';
       }
@@ -3072,6 +3080,7 @@ window.Chat = (function () {
   const TONE_RE = /[\[【]{1,2}\s*(?:tone|语气|音色)\s*[:：]\s*([^\]】\n]{1,12}?)\s*[\]】]{1,2}/gi;
   const PHOTO_ALT = /[\[【]{1,2}\s*(?:photo|图片|照片)[^\]】\n]{0,40}?[:：]\s*([\s\S]{1,300}?)\s*[\]】]{1,2}/gi;
   const SELFIE_ALT = /[\[【]{1,2}\s*(?:selfie|自拍)[^\]】\n]{0,20}?[:：]\s*([\s\S]{1,300}?)\s*[\]】]{1,2}/gi;
+  const DOODLE_RE = /\[\[\s*(?:doodle|涂鸦)\s*[:：]?\s*([\s\S]*?)\]\]/gi;
   const CHIPS = [
     { t: '在干嘛呀' },
     { t: '今天好累' },
@@ -3644,7 +3653,7 @@ window.Chat = (function () {
           pending.style.animation = 'none';
           bubble.innerHTML = U.md(m0.text);
           S.bump(0.5);
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self, photos[0].doodle);
           if (S.cfg.autoSpeak) API.speak(m0.text);
           return;
         }
@@ -3660,7 +3669,7 @@ window.Chat = (function () {
             const t = S.addMsg({ who: 'him', kind: 'text', text: clean, demo: S.isDemo(), tone: tp.tone });
             this.appendMsg(t);
           }
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self, photos[0].doodle);
           if (S.cfg.autoSpeak) API.speak(vm.text, { voice: this.voiceFor(vm.tone) });
           return;
         }
@@ -3707,7 +3716,7 @@ window.Chat = (function () {
         }
 
         if (photos.length && S.cfg.photoEnabled) {
-          this.makePhoto(photos[0].prompt, photos[0].self);
+          this.makePhoto(photos[0].prompt, photos[0].self, photos[0].doodle);
         }
         if (S.cfg.autoSpeak) API.speak(m.text, { voice: this.voiceFor(m.tone) });
       } catch (e) {
@@ -3838,6 +3847,7 @@ window.Chat = (function () {
     splitPhotos(raw) {
       let clean = String(raw || '');
       const photos = [];
+      clean = clean.replace(DOODLE_RE, (_, svg) => { photos.push({ doodle: String(svg || '').trim() }); return ''; });
       clean = clean.replace(SELFIE_ALT, (_, p) => { photos.push({ prompt: p.trim(), self: true }); return ''; });
       clean = clean.replace(PHOTO_ALT, (_, p) => { photos.push({ prompt: p.trim(), self: false }); return ''; });
       clean = clean.replace(/[\[【]{1,2}\s*(?:voice|语音|photo|图片|照片)[\s\S]{0,300}?[\]】]{1,2}\s*$/gi, '').trim();
@@ -3861,7 +3871,27 @@ window.Chat = (function () {
       });
     },
 
-    async makePhoto(prompt, isSelf) {
+    async makePhoto(prompt, isSelf, doodle) {
+      if (doodle) {
+        // 他自己画的涂鸦：直接渲染 SVG，不调生图接口
+        const svg = /<svg[\s\S]*<\/svg>/i.test(doodle) ? doodle : '';
+        const m = S.addMsg({ who: 'him', kind: 'image', status: 'loading', photoPrompt: prompt || 'doodle' });
+        const node = this.appendMsg(m);
+        if (svg) {
+          const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+          S.patchMsg(m.id, { img: url, status: 'ok', text: '' });
+          const fresh = this.msgEl(m, false);
+          fresh.style.animation = 'none';
+          node.replaceWith(fresh);
+          this.scrollDown();
+        } else {
+          S.patchMsg(m.id, { status: 'failed', text: '（画不出来）' });
+          const fresh = this.msgEl(m, false);
+          fresh.style.animation = 'none';
+          node.replaceWith(fresh);
+        }
+        return;
+      }
       const style = S.cfg.imageStyle || '';
       const full = style ? prompt + ', ' + style : prompt;
       const selfie = !!isSelf;
@@ -4067,7 +4097,7 @@ window.Chat = (function () {
           pending.dataset.id = m0.id;
           pending.style.animation = 'none';
           bubble.innerHTML = U.md(m0.text);
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self, photos[0].doodle);
           if (S.cfg.autoSpeak) API.speak(m0.text);
           this.busy = false;
           this.scrollDown();
@@ -4081,7 +4111,7 @@ window.Chat = (function () {
           fresh.style.animation = 'none';
           pending.replaceWith(fresh);
           if (clean) this.appendMsg(S.addMsg({ who: 'him', kind: 'text', text: clean, demo: S.isDemo() }));
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self, photos[0].doodle);
           if (S.cfg.autoSpeak) API.speak(vm.text);
           this.busy = false;
           this.scrollDown();
@@ -4093,7 +4123,7 @@ window.Chat = (function () {
         bubble.innerHTML = U.md(m.text);
         this.bindLongPress(pending, m);
         this.bindPat(pending, m);
-        if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
+        if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self, photos[0].doodle);
         if (S.cfg.autoSpeak) API.speak(m.text);
       } catch (e) {
         pending.remove();
@@ -7093,6 +7123,7 @@ window.Panels = (function () {
           { v: 'pexels', t: '真实照片 · Pexels' },
           { v: 'unsplash', t: '真实照片 · Unsplash' }
         ]);
+        this.switchRow(s, '让他画涂鸦（不花钱）', '开了之后他用手画简笔涂鸦，不再调生图接口', 'doodleMode');
         /* 生图引擎 */
         this.selectRow(s, '生图引擎', '写实照片走硅基流动，2.5D 插画走 NovelAI', 'imageEngine', [
           { v: 'sf', t: '写实照片（硅基流动等）' },
@@ -7428,6 +7459,7 @@ window.App = (function () {
         try { S.save(); } catch (_) { }
       }
       this.applyTheme(S.cfg.theme);
+      if (S.cfg.doodleMode === undefined) { S.cfg.doodleMode = true; try { S.save(); } catch (_) { } }
       A.applyBg();
 
       // 清掉上次没收完的气泡
@@ -7576,6 +7608,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 19:02";</script>
+<script>window.__BUILD__="12-14 20:57";</script>
 </body>
 </html>
