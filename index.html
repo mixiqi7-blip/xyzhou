@@ -1009,6 +1009,24 @@ select{
 .vid-el{width:100%;max-height:100%;object-fit:contain;background:#000}
 .vid-close{position:absolute;top:calc(14px + var(--safe-t));right:14px;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;border:0;font-size:16px;font-family:inherit}
 
+/* 随手画 */
+.draw-layer{position:fixed;inset:0;z-index:110;background:#fdf6ec;display:flex;flex-direction:column}
+.draw-page{flex:1;display:flex;flex-direction:column;min-height:0;padding-bottom:var(--safe-b)}
+.draw-bar{display:flex;align-items:center;gap:10px;padding:calc(10px + var(--safe-t)) 14px 8px}
+.draw-bar h2{margin:0;font-size:16px;font-weight:600;color:#4b3a3a}
+.draw-canvas-wrap{flex:1;min-height:0;margin:4px 12px 8px;border-radius:16px;overflow:hidden;background:#fff;border:1px solid rgba(255,180,205,.5);box-shadow:0 12px 30px -22px rgba(180,120,140,.7)}
+.draw-canvas{display:block;width:100%;height:100%;touch-action:none;background:#fff}
+.draw-tools{display:flex;align-items:center;gap:7px;padding:0 12px 8px;flex-wrap:wrap}
+.draw-color{width:26px;height:26px;border-radius:50%;border:2px solid rgba(0,0,0,.08);padding:0}
+.draw-color.on{box-shadow:0 0 0 2px #e2809c;border-color:#fff}
+.draw-sizes{display:flex;gap:5px;margin-left:4px}
+.draw-size{width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,180,205,.6);background:#fff;font-family:inherit;font-size:10px;color:#9a7480}
+.draw-size.on{background:#ffe3ee;border-color:#e2809c;color:#7a3a52}
+.draw-act{font-family:inherit;font-size:12px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,180,205,.6);background:#fff;color:#9a7480}
+.draw-foot{display:flex;gap:8px;padding:0 12px 12px}
+.draw-cap{flex:1;font-family:inherit;font-size:14px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,180,205,.55);background:#fff;outline:none;color:#5a4048}
+.draw-send{font-family:inherit;font-size:14px;font-weight:600;padding:0 20px;border-radius:14px;border:0;background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52}
+
 </style>
 </head>
 <body>
@@ -3007,6 +3025,7 @@ window.Chat = (function () {
     { t: '想你了' },
     { t: '给你看个东西', act: 'photo' },
     { t: '给我发条语音' },
+    { t: '画点什么', act: 'draw' },
     { t: '玩个游戏', act: 'game' },
     { t: '晚安' }
   ];
@@ -3082,6 +3101,7 @@ window.Chat = (function () {
         const b = U.el('button', 'chip', c.t);
         b.onclick = () => {
           if (c.act === 'game') { Games.menu(); return; }
+        if (c.act === 'draw') { Draw.open(); return; }
         if (c.act === 'photo') { this.pickPhotoSource(); return; }
           if (c.act === 'photo') U.$('#filePick').click();
           else this.send(c.t);
@@ -3317,6 +3337,15 @@ window.Chat = (function () {
       const m = S.addMsg({ who: 'you', kind: 'text', text: t });
       this.appendMsg(m);
       this.clearInput();
+      S.bump(0.8);
+      await this.reply();
+    },
+
+    async sendDrawing(dataUrl, caption) {
+      if (this.busy) { U.toast('他还在说，等一下'); return; }
+      if (!dataUrl) { U.toast('画布是空的'); return; }
+      const m = S.addMsg({ who: 'you', kind: 'image', img: dataUrl, text: caption || '我画的' });
+      this.appendMsg(m);
       S.bump(0.8);
       await this.reply();
     },
@@ -3816,7 +3845,12 @@ window.Chat = (function () {
           });
         }
         const gtp = this.splitTone(raw);
-        const gv = this.splitVoice(gtp.text);
+        const ghint = this.stripVoiceHint(gtp.text);
+        const gv = this.splitVoice(ghint.text);
+        if (ghint.isVoice && !gv.voices.length && String(gv.text).trim()) {
+          gv.voices = [String(gv.text).trim()];
+          gv.text = '';
+        }
         const { clean, photos } = this.splitPhotos(gv.text);
         const gfold = this.foldVoiceToText(gv.voices);
         if (gfold) {
@@ -4838,6 +4872,193 @@ window.Games = (function () {
 
 </script>
 <script>
+/* 随手画 */
+window.Draw = (function () {
+  const D = {
+    layer: null, canvas: null, ctx: null,
+    color: '#e2678f', size: 4, drawing: false,
+    undoStack: [],
+
+    open() {
+      let layer = U.$('#drawLayer');
+      if (!layer) {
+        layer = document.createElement('div');
+        layer.id = 'drawLayer';
+        layer.className = 'draw-layer';
+        document.body.appendChild(layer);
+      }
+      layer.hidden = false;
+      layer.innerHTML = '';
+      this.layer = layer;
+      this.undoStack = [];
+
+      const page = U.el('div', 'draw-page');
+      const bar = U.el('div', 'draw-bar');
+      const back = U.el('button', 'icon-btn ghost');
+      back.innerHTML = '<svg><use href="#i-chev"/></svg>';
+      back.onclick = () => { layer.hidden = true; };
+      bar.appendChild(back);
+      bar.appendChild(U.el('h2', '', '随便画点什么'));
+      bar.appendChild(U.el('span', 'hub-spacer'));
+      page.appendChild(bar);
+
+      const wrap = U.el('div', 'draw-canvas-wrap');
+      const cv = document.createElement('canvas');
+      cv.className = 'draw-canvas';
+      wrap.appendChild(cv);
+      page.appendChild(wrap);
+
+      // 工具条
+      const tools = U.el('div', 'draw-tools');
+      const colors = ['#e2678f', '#f0a35f', '#6cc4a1', '#5aa9e6', '#a78bfa', '#2b2b2b', '#ffffff'];
+      colors.forEach(c => {
+        const b = U.el('button', 'draw-color' + (c === this.color ? ' on' : ''));
+        b.style.background = c;
+        b.onclick = () => {
+          this.color = c;
+          [...tools.querySelectorAll('.draw-color')].forEach(x => x.classList.remove('on'));
+          b.classList.add('on');
+        };
+        tools.appendChild(b);
+      });
+      const sizes = U.el('div', 'draw-sizes');
+      [2, 4, 8, 14].forEach(s => {
+        const b = U.el('button', 'draw-size' + (s === this.size ? ' on' : ''), String(s));
+        b.onclick = () => {
+          this.size = s;
+          [...sizes.children].forEach(x => x.classList.remove('on'));
+          b.classList.add('on');
+        };
+        sizes.appendChild(b);
+      });
+      tools.appendChild(sizes);
+      const undo = U.el('button', 'draw-act', '撤销');
+      undo.onclick = () => this.undo();
+      const clear = U.el('button', 'draw-act', '清空');
+      clear.onclick = () => this.clear();
+      tools.appendChild(undo);
+      tools.appendChild(clear);
+      page.appendChild(tools);
+
+      // 一句话 + 发送
+      const foot = U.el('div', 'draw-foot');
+      const cap = document.createElement('input');
+      cap.type = 'text';
+      cap.placeholder = '配一句话（可以不写）';
+      cap.className = 'draw-cap';
+      const send = U.el('button', 'draw-send', '发给他');
+      send.onclick = async () => {
+        const url = this.export();
+        layer.hidden = true;
+        await Chat.sendDrawing(url, cap.value.trim());
+      };
+      foot.appendChild(cap);
+      foot.appendChild(send);
+      page.appendChild(foot);
+
+      layer.appendChild(page);
+      this.canvas = cv;
+      this.ctx = cv.getContext('2d');
+      this.fit();
+      window.addEventListener('resize', () => this.fit(), { once: true });
+      this.bind();
+    },
+
+    fit() {
+      const cv = this.canvas;
+      if (!cv) return;
+      const rect = cv.parentElement.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(200, Math.floor(rect.width));
+      const h = Math.max(200, Math.floor(rect.height));
+      const data = this.export ? null : null;
+      cv.width = w * dpr;
+      cv.height = h * dpr;
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
+      const c = cv.getContext('2d');
+      c.scale(dpr, dpr);
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, w, h);
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      this.w = w; this.h = h;
+    },
+
+    pos(e) {
+      const r = this.canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    },
+
+    bind() {
+      const cv = this.canvas;
+      const down = e => {
+        e.preventDefault();
+        this.push();
+        this.drawing = true;
+        const p = this.pos(e);
+        const c = this.ctx;
+        c.strokeStyle = this.color;
+        c.lineWidth = this.size;
+        c.beginPath();
+        c.moveTo(p.x, p.y);
+        try { cv.setPointerCapture(e.pointerId); } catch (_) { }
+      };
+      const move = e => {
+        if (!this.drawing) return;
+        e.preventDefault();
+        const p = this.pos(e);
+        const c = this.ctx;
+        c.strokeStyle = this.color;
+        c.lineWidth = this.size;
+        c.lineTo(p.x, p.y);
+        c.stroke();
+      };
+      const up = () => { this.drawing = false; };
+      cv.addEventListener('pointerdown', down);
+      cv.addEventListener('pointermove', move);
+      cv.addEventListener('pointerup', up);
+      cv.addEventListener('pointercancel', up);
+      cv.addEventListener('pointerleave', up);
+    },
+
+    push() {
+      try {
+        this.undoStack.push(this.canvas.toDataURL('image/png'));
+        if (this.undoStack.length > 15) this.undoStack.shift();
+      } catch (_) { }
+    },
+
+    undo() {
+      const last = this.undoStack.pop();
+      if (!last) return;
+      const img = new Image();
+      img.onload = () => {
+        const c = this.ctx;
+        c.clearRect(0, 0, this.w, this.h);
+        c.fillStyle = '#fff';
+        c.fillRect(0, 0, this.w, this.h);
+        c.drawImage(img, 0, 0, this.w, this.h);
+      };
+      img.src = last;
+    },
+
+    clear() {
+      this.push();
+      const c = this.ctx;
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, this.w, this.h);
+    },
+
+    export() {
+      try { return this.canvas.toDataURL('image/jpeg', 0.85); } catch (_) { return ''; }
+    }
+  };
+  return D;
+})();
+
+</script>
+<script>
 /* 今天吃什么：翻卡 */
 window.Food = (function () {
   const LIST = [
@@ -5007,7 +5228,8 @@ window.Social = (function () {
         { key: 'capsule', icon: '#i-bolt', title: '时间胶囊', desc: '写给未来的自己' },
         { key: 'voice', icon: '#i-sound', title: '他的声音', desc: '收藏的语音' },
         { key: 'food', icon: '#i-bolt', title: '今天吃什么', desc: '翻张卡片决定' },
-        { key: 'video', icon: '#i-photo', title: '他的视频', desc: '存一些片段' }
+        { key: 'video', icon: '#i-photo', title: '他的视频', desc: '存一些片段' },
+        { key: 'drawPad', icon: '#i-bolt', title: '随手画', desc: '画点什么发给他' }
       ];
       items.forEach(it => {
         const card = U.el('button', 'hub-card');
@@ -5021,6 +5243,7 @@ window.Social = (function () {
           else if (it.key === 'voice') this.openVoices();
           else if (it.key === 'food') { U.$('#socialLayer').hidden = true; Food.open(); }
           else if (it.key === 'video') this.openVideos();
+          else if (it.key === 'drawPad') { U.$('#socialLayer').hidden = true; Draw.open(); }
         };
         grid.appendChild(card);
       });
@@ -7054,6 +7277,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 17:44";</script>
+<script>window.__BUILD__="12-14 18:18";</script>
 </body>
 </html>
