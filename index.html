@@ -1036,6 +1036,24 @@ select{
 .photo-cancel{flex:1;font-family:inherit;font-size:14px;padding:12px 0;border-radius:14px;border:1px solid rgba(255,180,205,.6);background:#fff;color:#9a7480}
 .photo-send{flex:1;font-family:inherit;font-size:14px;font-weight:600;padding:12px 0;border-radius:14px;border:0;background:linear-gradient(140deg,#ffd9e6,#ffb9d2);color:#7a3a52}
 
+/* 拍一拍 */
+.msg.sys{display:flex;justify-content:center;margin:6px 0}
+.sys-line{
+  font-size:11.5px;color:#b39ba1;background:rgba(255,255,255,.7);
+  padding:4px 12px;border-radius:999px;border:1px solid rgba(255,180,205,.35);
+}
+.mini-av{cursor:pointer}
+
+/* 表情回应 */
+.msg .col{position:relative}
+.react{
+  position:absolute;right:-2px;bottom:-14px;font-size:14px;line-height:1;
+  background:#fff;border-radius:50%;padding:2px;box-shadow:0 2px 6px rgba(180,120,140,.3);
+}
+/* 窗口抖动 */
+@keyframes winShake{10%,90%{transform:translate(-2px,0)}20%,80%{transform:translate(4px,0)}30%,50%,70%{transform:translate(-6px,0)}40%,60%{transform:translate(6px,0)}}
+body.win-shake .app{animation:winShake .5s ease both}
+
 </style>
 </head>
 <body>
@@ -2727,6 +2745,7 @@ window.S = (function () {
 
       character: { name: '夏以昼', nick: '昼哥', avatar: '', persona: DEFAULT_PERSONA },
       relation: { startDate: '2024-09-27', birthday: '06-13' },
+      recallOn: true,
       weatherOn: false,
       city: '',
       extraLore: '',            // 额外设定资料（导入的 txt/md/json）
@@ -3060,6 +3079,7 @@ window.Chat = (function () {
     { t: '给你看个东西', act: 'photo' },
     { t: '给我发条语音' },
     { t: '画点什么', act: 'draw' },
+    { t: '动作', act: 'acts' },
     { t: '玩个游戏', act: 'game' },
     { t: '晚安' }
   ];
@@ -3135,6 +3155,7 @@ window.Chat = (function () {
         const b = U.el('button', 'chip', c.t);
         b.onclick = () => {
           if (c.act === 'game') { Games.menu(); return; }
+        if (c.act === 'acts') { this.actions(); return; }
         if (c.act === 'draw') { Draw.open(); return; }
         if (c.act === 'photo') { this.pickPhotoSource(); return; }
           if (c.act === 'photo') U.$('#filePick').click();
@@ -3183,6 +3204,13 @@ window.Chat = (function () {
     },
 
     msgEl(m, animate = true, opts = {}) {
+      if (m.who === 'sys') {
+        const sys = U.el('div', 'msg sys');
+        sys.dataset.id = m.id;
+        const line = U.el('span', 'sys-line', m.text || '');
+        sys.appendChild(line);
+        return sys;
+      }
       const tight = opts.tight === undefined ? this.isTight(m) : opts.tight;
       const wrap = U.el('div', 'msg ' + (m.who === 'you' ? 'me' : 'him') + (tight ? ' tight' : ''));
       wrap.dataset.id = m.id;
@@ -3233,6 +3261,7 @@ window.Chat = (function () {
         col.appendChild(metaV);
         wrap.appendChild(col);
         this.bindLongPress(wrap, m);
+        this.bindPat(wrap, m);
         return wrap;
       }
 
@@ -3277,8 +3306,13 @@ window.Chat = (function () {
       if (m.demo) meta.appendChild(U.el('span', 'badge', 'DEMO'));
       col.appendChild(meta);
 
+      if (m.react) {
+        const r = U.el('span', 'react', m.react);
+        col.appendChild(r);
+      }
       wrap.appendChild(col);
       this.bindLongPress(wrap, m);
+      this.bindPat(wrap, m);
       return wrap;
     },
 
@@ -3463,6 +3497,83 @@ window.Chat = (function () {
     },
 
     /* ---------- 生成回复 ---------- */
+    // 偶尔"发错了"然后撤回
+    maybeRecall(m, node) {
+      if (!S.cfg.recallOn || S.isDemo()) return;
+      if (Math.random() > 0.07) return;
+      const nm = (S.cfg.character && S.cfg.character.name) || '他';
+      setTimeout(() => {
+        if (!node || !node.parentElement) return;
+        node.remove();
+        const idx = S.messages.findIndex(x => x.id === m.id);
+        if (idx < 0) return;
+        S.messages.splice(idx, 1);
+        S.save();
+        this.appendMsg(S.addMsg({ who: 'sys', kind: 'text', text: nm + ' 撤回了一条消息' }));
+        setTimeout(() => {
+          this.appendMsg(S.addMsg({ who: 'him', kind: 'text', text: '发错了，当我没说。' }));
+        }, 900);
+      }, 2600);
+    },
+
+    // 动作条
+    actions() {
+      const items = [
+        { key: 'pat', label: '摸摸他的头', icon: 'heart' },
+        { key: 'hug', label: '抱一下', icon: 'heart' },
+        { key: 'hand', label: '牵他的手', icon: 'heart' },
+        { key: 'kiss', label: '亲一下', icon: 'heart' },
+        { key: 'pinch', label: '捏脸', icon: 'heart' },
+        { key: 'shake', label: '抖一抖窗口', icon: 'bolt' }
+      ];
+      U.actionSheet(items).then(k => {
+        if (!k) return;
+        if (k === 'shake') { this.shakeWindow(); return; }
+        const nm = (S.cfg.character && S.cfg.character.name) || '他';
+        const text = {
+          pat: '你 摸了摸 ' + nm + ' 的头',
+          hug: '你 抱了抱 ' + nm,
+          hand: '你 牵住了 ' + nm + ' 的手',
+          kiss: '你 亲了 ' + nm + ' 一下',
+          pinch: '你 捏了捏 ' + nm + ' 的脸'
+        }[k];
+        const note = {
+          pat: '（她伸手摸了摸你的头，没说话）',
+          hug: '（她突然抱住了你）',
+          hand: '（她伸手牵住了你的手）',
+          kiss: '（她凑过来亲了你一下）',
+          pinch: '（她伸手捏了捏你的脸）'
+        }[k];
+        const m = S.addMsg({ who: 'sys', kind: 'text', text });
+        this.appendMsg(m);
+        S.bump(0.4);
+        this.reply({ userNote: note });
+      });
+    },
+
+    shakeWindow() {
+      const nm = (S.cfg.character && S.cfg.character.name) || '他';
+      const m = S.addMsg({ who: 'sys', kind: 'text', text: '你 抖了抖窗口' });
+      this.appendMsg(m);
+      document.body.classList.remove('win-shake');
+      void document.body.offsetWidth;
+      document.body.classList.add('win-shake');
+      setTimeout(() => document.body.classList.remove('win-shake'), 520);
+      if (navigator.vibrate) navigator.vibrate(60);
+      S.bump(0.2);
+      this.reply({ userNote: '（她抖了抖窗口，像是在催你）' });
+    },
+
+    // 拍一拍
+    pat() {
+      if (this.busy) { U.toast('他还在说，等一下'); return; }
+      const name = (S.cfg.character && S.cfg.character.name) || '他';
+      const m = S.addMsg({ who: 'sys', kind: 'text', text: '你 拍了拍 ' + name });
+      this.appendMsg(m);
+      S.bump(0.3);
+      this.reply({ userNote: '（她刚刚拍了拍你的肩膀，没说话）' });
+    },
+
     async reply(opts = {}) {
       if (this.busy) return;
       this.busy = true;
@@ -3477,8 +3588,13 @@ window.Chat = (function () {
       this.scrollDown(true);
       const bubble = pending.querySelector('.bubble');
 
-      let _paintT = 0, _paintRaf = 0, _paintLast = '';
+      let _paintT = 0, _paintRaf = 0, _paintLast = '', _paintOff = false;
+      const stopPaint = () => {
+        _paintOff = true;
+        if (_paintRaf) { cancelAnimationFrame(_paintRaf); _paintRaf = 0; }
+      };
       const paint = (txt) => {
+        if (_paintOff) return;
         _paintLast = txt;
         const now = Date.now();
         if (now - _paintT < 60 && _paintRaf) return; // 最多 16fps
@@ -3491,6 +3607,9 @@ window.Chat = (function () {
         });
       };
 
+      const msgs = S.apiMessages();
+      if (opts.userNote) msgs.push({ role: 'user', content: opts.userNote });
+
       let raw = '';
       try {
         if (S.isDemo()) {
@@ -3501,13 +3620,15 @@ window.Chat = (function () {
           this.ac = new AbortController();
           raw = await API.chatStream({
             system: S.systemPrompt(),
-            messages: S.apiMessages(),
+            messages: msgs,
             signal: this.ac.signal,
             temperature: opts.temperature,
             maxTokens: opts.maxTokens,
             onDelta: (d, all) => paint(all)
           });
         }
+
+        stopPaint();
 
         // 至少让"正在输入"停一下，太快的回复会显得假
         const elapsed = Date.now() - started;
@@ -3571,6 +3692,8 @@ window.Chat = (function () {
         pending.style.animation = 'none';
         bubble.innerHTML = U.md(m.text);
         this.bindLongPress(pending, m);
+        this.bindPat(pending, m);
+        this.maybeRecall(m, pending);
         S.bump(0.5);
 
         // 剩下的几条，隔一会儿再冒出来
@@ -3898,8 +4021,9 @@ window.Chat = (function () {
       this.el.list.appendChild(pending);
       this.scrollDown(true);
       const bubble = pending.querySelector('.bubble');
-      let _p2 = 0, _r2 = 0, _l2 = '';
+      let _p2 = 0, _r2 = 0, _l2 = '', _off2 = false;
       const paint = t => {
+        if (_off2) return;
         _l2 = t;
         const now = Date.now();
         if (now - _p2 < 60 && _r2) return;
@@ -3968,6 +4092,7 @@ window.Chat = (function () {
         pending.style.animation = 'none';
         bubble.innerHTML = U.md(m.text);
         this.bindLongPress(pending, m);
+        this.bindPat(pending, m);
         if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
         if (S.cfg.autoSpeak) API.speak(m.text);
       } catch (e) {
@@ -3998,12 +4123,26 @@ window.Chat = (function () {
           ];
           if (m.img) items.push({ key: 'photo', label: '存下这张照片', icon: 'photo' });
           if (m.kind === 'voice') items.push({ key: 'fav', label: '收藏这条语音', icon: 'heart' });
+          items.push({ key: 'react', label: '贴个表情', icon: 'heart' });
           items.push({ key: 'del', label: '删除这条', icon: 'trash', danger: true });
           const act = await U.actionSheet(items);
           if (!act) return;
           if (act === 'copy') U.copy(m.kind === 'image' ? (m.text || '') : m.text);
           if (act === 'speak') API.speak(m.text);
           if (act === 'photo' && m.img) this.downloadImage(m.img);
+          if (act === 'react') {
+            const r = await U.actionSheet([
+              { key: '❤️', label: '❤️' }, { key: '😊', label: '😊' }, { key: '🥺', label: '🥺' },
+              { key: '😂', label: '😂' }, { key: '😮', label: '😮' }, { key: '👍', label: '👍' }
+            ]);
+            if (!r) return;
+            m.react = r;
+            S.save();
+            const idx = S.messages.findIndex(x => x.id === m.id);
+            if (idx >= 0) S.messages[idx].react = r;
+            node.remove();
+            this.appendMsg(S.messages.find(x => x.id === m.id));
+          }
           if (act === 'fav') {
             S.voices = S.voices || [];
             if (S.voices.some(x => x.text === m.text)) { U.toast('已经收藏过了'); return; }
@@ -4032,6 +4171,18 @@ window.Chat = (function () {
       node.addEventListener('mouseup', end);
       node.addEventListener('mouseleave', end);
       node.addEventListener('contextmenu', e => e.preventDefault());
+    },
+
+    bindPat(node, m) {
+      if (!node || m.who !== 'him') return;
+      const av = node.querySelector('.mini-av') || node;
+      let last = 0;
+      const hit = e => {
+        const now = Date.now();
+        if (now - last < 320) { e.preventDefault(); e.stopPropagation(); last = 0; this.pat(); }
+        else last = now;
+      };
+      av.addEventListener('click', hit);
     },
 
     viewImage(src) {
@@ -5045,7 +5196,7 @@ window.Draw = (function () {
       this.canvas = cv;
       this.ctx = cv.getContext('2d');
       this.fit();
-      window.addEventListener('resize', () => this.fit(), { once: true });
+      if (!this._rz) { this._rz = () => { if (this.layer && !this.layer.hidden) this.fit(); }; window.addEventListener('resize', this._rz); }
       this.bind();
     },
 
@@ -5056,18 +5207,29 @@ window.Draw = (function () {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(200, Math.floor(rect.width));
       const h = Math.max(200, Math.floor(rect.height));
-      const data = this.export ? null : null;
+      if (this.w === w && this.h === h && cv.width) return;   // 尺寸没变就别动，免得清掉画的内容
+      // 先把现在画的东西存下来，resize 后贴回去
+      let keep = null;
+      try { if (cv.width && this.w) keep = cv.toDataURL('image/png'); } catch (_) { }
       cv.width = w * dpr;
       cv.height = h * dpr;
       cv.style.width = w + 'px';
       cv.style.height = h + 'px';
       const c = cv.getContext('2d');
-      c.scale(dpr, dpr);
+      c.setTransform(1, 0, 0, 1, 0, 0);
       c.fillStyle = '#ffffff';
-      c.fillRect(0, 0, w, h);
+      c.fillRect(0, 0, cv.width, cv.height);
+      c.scale(dpr, dpr);
       c.lineCap = 'round';
       c.lineJoin = 'round';
       this.w = w; this.h = h;
+      if (keep) {
+        const img = new Image();
+        img.onload = () => {
+          try { c.drawImage(img, 0, 0, w, h); } catch (_) { }
+        };
+        img.src = keep;
+      }
     },
 
     pos(e) {
@@ -7414,6 +7576,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 18:48";</script>
+<script>window.__BUILD__="12-14 19:02";</script>
 </body>
 </html>
