@@ -1691,7 +1691,8 @@ window.API = (function () {
   }
 
   /* ---------------- 生图 ---------------- */
-  async function generateImage(prompt) {
+  async function generateImage(prompt, opts) {
+    opts = opts || {};
     const c = cfg();
 
     // 2.5D 插画：走 STA1N 的 NovelAI
@@ -1742,8 +1743,15 @@ window.API = (function () {
     const size = c.imageSize || '1024x1024';
 
     // 各家参数名不一样：OpenAI 用 size/n，硅基流动用 image_size/batch_size
-    const stdBody = { model, prompt, n: 1, size };
-    const sfBody = { model, prompt, image_size: size, batch_size: 1 };
+    const ref = (opts.selfie && c.refPhoto) ? c.refPhoto : '';
+    const model2 = ref && c.selfieModel ? c.selfieModel : model;
+    const useModel = ref ? model2 : model;
+    const stdBody = ref
+      ? { model: useModel, prompt, n: 1, size, image: ref }
+      : { model, prompt, n: 1, size };
+    const sfBody = ref
+      ? { model: useModel, prompt, image_size: size, batch_size: 1, image: ref }
+      : { model, prompt, image_size: size, batch_size: 1 };
     const preferSf = /siliconflow/i.test(base) || String(model).includes('/');
     const bodies = preferSf ? [sfBody, stdBody] : [stdBody, sfBody];
 
@@ -2630,7 +2638,8 @@ window.S = (function () {
 - 不复述设定、不自报家门、不解释自己是谁。
 - 她难过时先接住情绪，不讲道理、不给建议。
 - 可以有一处极短的神态，用（）括起来，不超过 12 个字；不写长旁白。
-- 想让她看东西时，最后单独一行写：[[photo: 英文画面描述]]
+- 想让她看东西时，最后单独一行写：[[photo: 英文画面描述]]（风景、吃的、物件用这个）
+- 想给她看**你自己**（自拍、你今天的样子、你在做什么被拍下来）时，写：[[selfie: 英文画面描述]]。自拍会自动带上你的参考照片，所以描述只写**场景和动作**，不要写你的长相。
 - 照片里是你此刻真正看到的东西，要配得上你的身份和场景：舰队的走廊、驾驶舱外的星海、值班室雨夜的窗、训练场、军牌放在桌上、家里的餐桌、切好的兔子苹果。不要发寒酸破旧的食堂、脏桌子、廉价杂物。
 - 英文描述写清楚「地点 + 光线 + 氛围」，例如：a quiet bridge of a deep-space fleet at night, cold blue console lights, looking out at stars, cinematic still
 - 想直接说出口时，整条回复只写：[[voice: 要说的话]]
@@ -2664,6 +2673,8 @@ window.S = (function () {
       imageKey: '',
       imageModel: 'gpt-image-1',
       imageSize: '1024x1024',
+      refPhoto: '',
+      selfieModel: 'Qwen/Qwen-Image-Edit',          // 他长什么样（生图时当参考）
       imageEngine: 'sf',        // sf=硅基流动写实 / novel=NovelAI 2.5D
       novelBase: '',
       novelKey: '',
@@ -2847,6 +2858,10 @@ window.S = (function () {
           + String(c.extraLore).trim().slice(0, 6000)
           + '\n【冲突时】如果这段资料和上面的人设冲突，一律以上面的人设为准。';
       }
+      if (c.refPhoto) {
+        p += '\n\n【发图时的参考图】你发照片时会附上一张你的参考照片（那就是你本人）。'
+          + '写 [[photo: …]] 时主要描述**场景和动作**，不要重复描述你的长相——长相会从参考图继承。';
+      }
       if (c.imageEngine === 'novel') {
         p += '\n\n【发图风格】现在是插画模式。写 [[photo: …]] 时，用英文标签（逗号分隔），不要写成句子。'
           + '格式：角色描述 + 场景 + 光线 + 风格。例如：'
@@ -3028,6 +3043,7 @@ window.Chat = (function () {
   const STATUS_RE = /[\[【]{1,2}\s*(?:status|状态)\s*[:：]\s*([^\]】\n]{1,18}?)\s*[\]】]{1,2}/gi;
   const TONE_RE = /[\[【]{1,2}\s*(?:tone|语气|音色)\s*[:：]\s*([^\]】\n]{1,12}?)\s*[\]】]{1,2}/gi;
   const PHOTO_ALT = /[\[【]{1,2}\s*(?:photo|图片|照片)[^\]】\n]{0,40}?[:：]\s*([\s\S]{1,300}?)\s*[\]】]{1,2}/gi;
+  const SELFIE_ALT = /[\[【]{1,2}\s*(?:selfie|自拍)[^\]】\n]{0,20}?[:：]\s*([\s\S]{1,300}?)\s*[\]】]{1,2}/gi;
   const CHIPS = [
     { t: '在干嘛呀' },
     { t: '今天好累' },
@@ -3498,7 +3514,7 @@ window.Chat = (function () {
           pending.style.animation = 'none';
           bubble.innerHTML = U.md(m0.text);
           S.bump(0.5);
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
           if (S.cfg.autoSpeak) API.speak(m0.text);
           return;
         }
@@ -3514,7 +3530,7 @@ window.Chat = (function () {
             const t = S.addMsg({ who: 'him', kind: 'text', text: clean, demo: S.isDemo(), tone: tp.tone });
             this.appendMsg(t);
           }
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
           if (S.cfg.autoSpeak) API.speak(vm.text, { voice: this.voiceFor(vm.tone) });
           return;
         }
@@ -3559,7 +3575,7 @@ window.Chat = (function () {
         }
 
         if (photos.length && S.cfg.photoEnabled) {
-          this.makePhoto(photos[0]);
+          this.makePhoto(photos[0].prompt, photos[0].self);
         }
         if (S.cfg.autoSpeak) API.speak(m.text, { voice: this.voiceFor(m.tone) });
       } catch (e) {
@@ -3690,7 +3706,8 @@ window.Chat = (function () {
     splitPhotos(raw) {
       let clean = String(raw || '');
       const photos = [];
-      clean = clean.replace(PHOTO_ALT, (_, p) => { photos.push(p.trim()); return ''; });
+      clean = clean.replace(SELFIE_ALT, (_, p) => { photos.push({ prompt: p.trim(), self: true }); return ''; });
+      clean = clean.replace(PHOTO_ALT, (_, p) => { photos.push({ prompt: p.trim(), self: false }); return ''; });
       clean = clean.replace(/[\[【]{1,2}\s*(?:voice|语音|photo|图片|照片)[\s\S]{0,300}?[\]】]{1,2}\s*$/gi, '').trim();
       clean = clean.replace(/\n{3,}/g, '\n\n').trim();
       return { clean, photos };
@@ -3712,9 +3729,10 @@ window.Chat = (function () {
       });
     },
 
-    async makePhoto(prompt) {
+    async makePhoto(prompt, isSelf) {
       const style = S.cfg.imageStyle || '';
       const full = style ? prompt + ', ' + style : prompt;
+      const selfie = !!isSelf;
       const m = S.addMsg({ who: 'him', kind: 'image', status: 'loading', photoPrompt: prompt });
       const node = this.appendMsg(m);
       try {
@@ -3731,10 +3749,10 @@ window.Chat = (function () {
             const kw = String(prompt).split(',').slice(0, 2).join(', ').slice(0, 70);
             url = await API.searchPhoto(kw);
           } catch (e) {
-            url = await API.generateImage(full);
+            url = await API.generateImage(full, { selfie: selfie });
           }
         } else {
-          url = await API.generateImage(full);
+          url = await API.generateImage(full, { selfie: selfie });
         }
         S.patchMsg(m.id, { img: url, status: 'ok' });
         const fresh = this.msgEl(m, false);
@@ -3904,7 +3922,7 @@ window.Chat = (function () {
           pending.dataset.id = m0.id;
           pending.style.animation = 'none';
           bubble.innerHTML = U.md(m0.text);
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
           if (S.cfg.autoSpeak) API.speak(m0.text);
           this.busy = false;
           this.scrollDown();
@@ -3918,7 +3936,7 @@ window.Chat = (function () {
           fresh.style.animation = 'none';
           pending.replaceWith(fresh);
           if (clean) this.appendMsg(S.addMsg({ who: 'him', kind: 'text', text: clean, demo: S.isDemo() }));
-          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+          if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
           if (S.cfg.autoSpeak) API.speak(vm.text);
           this.busy = false;
           this.scrollDown();
@@ -3929,7 +3947,7 @@ window.Chat = (function () {
         pending.style.animation = 'none';
         bubble.innerHTML = U.md(m.text);
         this.bindLongPress(pending, m);
-        if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0]);
+        if (photos.length && S.cfg.photoEnabled) this.makePhoto(photos[0].prompt, photos[0].self);
         if (S.cfg.autoSpeak) API.speak(m.text);
       } catch (e) {
         pending.remove();
@@ -6402,6 +6420,42 @@ window.Panels = (function () {
           { v: '1536x1024', t: '1536 × 1024 横图' },
           { v: '512x512', t: '512 × 512 小图（省钱）' }
         ]);
+        const refRow = U.el('div', 'btns');
+        const refMsg = U.el('div', 'desc');
+        refMsg.style.minHeight = '16px';
+        this.button(refRow, '选一张他的参考照片', '', () => {
+          const inp = document.createElement('input');
+          inp.type = 'file';
+          inp.accept = 'image/*';
+          inp.onchange = () => {
+            const f = inp.files && inp.files[0];
+            if (!f) return;
+            const fr = new FileReader();
+            fr.onload = async () => {
+              try {
+                const data = await this.shrink ? null : null;
+                S.cfg.refPhoto = String(fr.result || '');
+                S.save();
+                refMsg.style.color = '#63d69b';
+                refMsg.textContent = '✓ 已保存参考照片（之后他发图都会带上它）';
+              } catch (e) {
+                refMsg.style.color = '#ff8f8f';
+                refMsg.textContent = '✗ ' + (e.message || '');
+              }
+            };
+            fr.readAsDataURL(f);
+          };
+          inp.click();
+        });
+        this.button(refRow, '清空', '', () => {
+          S.cfg.refPhoto = '';
+          S.save();
+          refMsg.textContent = '参考照片已清空';
+        });
+        s.appendChild(refRow);
+        s.appendChild(refMsg);
+
+        this.fld(s, '自拍模型（要参考图）', 'selfieModel', { placeholder: 'Qwen/Qwen-Image-Edit', hint: '只在他发自拍时用，别的照片还是走「生图模型」' });
         this.fld(s, '画面风格后缀', 'imageStyle', {
           hint: '会拼在每条照片描述后面，用来统一画风。',
           textarea: true, rows: 2
@@ -7323,6 +7377,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 18:34";</script>
+<script>window.__BUILD__="12-14 18:38";</script>
 </body>
 </html>
