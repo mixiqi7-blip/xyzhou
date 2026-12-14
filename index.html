@@ -2939,7 +2939,7 @@ window.S = (function () {
         let parts;
         if (m.kind === 'image') {
           const cap = m.text || '（发来一张照片）';
-          if (c.vision && isImageRef(m.img)) {
+          if (c.vision && isImageRef(m.img) && !/^data:image\/svg/i.test(String(m.img || ''))) {
             parts = [{ type: 'text', text: cap }, { type: 'image_url', image_url: { url: m.img } }];
           } else {
             parts = [{ type: 'text', text: '[发了一张照片] ' + cap }];
@@ -3878,7 +3878,28 @@ window.Chat = (function () {
         const m = S.addMsg({ who: 'him', kind: 'image', status: 'loading', photoPrompt: prompt || 'doodle' });
         const node = this.appendMsg(m);
         if (svg) {
-          const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+          // 转成 PNG，不然发给模型时会因为不是 base64 而报 500
+          let url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+          try {
+            url = await new Promise((res, rej) => {
+              const img = new Image();
+              img.onload = () => {
+                try {
+                  const max = 512;
+                  const sc = Math.min(1, max / Math.max(img.width || 300, img.height || 300));
+                  const cw = Math.round((img.width || 300) * sc), ch = Math.round((img.height || 300) * sc);
+                  const cv = document.createElement('canvas');
+                  cv.width = cw; cv.height = ch;
+                  const cx = cv.getContext('2d');
+                  cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch);
+                  cx.drawImage(img, 0, 0, cw, ch);
+                  res(cv.toDataURL('image/png'));
+                } catch (e) { rej(e); }
+              };
+              img.onerror = () => rej(new Error('svg 渲染失败'));
+              img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+            });
+          } catch (_) { }
           S.patchMsg(m.id, { img: url, status: 'ok', text: '' });
           const fresh = this.msgEl(m, false);
           fresh.style.animation = 'none';
@@ -7608,6 +7629,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 20:57";</script>
+<script>window.__BUILD__="12-14 21:14";</script>
 </body>
 </html>
