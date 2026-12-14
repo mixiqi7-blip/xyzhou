@@ -3443,8 +3443,22 @@ window.Chat = (function () {
           if (S.cfg.autoSpeak) API.speak(vm.text, { voice: this.voiceFor(vm.tone) });
           return;
         }
-        const body = clean || (photos.length ? '给你看个东西。' : '…');
-        const bubbles = (!photos.length) ? this.splitBubbles(body) : [body];
+        let body = clean || (photos.length ? '给你看个东西。' : '…');
+        const vh = this.stripVoiceHint(body);
+        body = vh.text || body;
+        const wantVoice = vh.isVoice || this.askedForVoice();
+        const bubbles = (!photos.length && !wantVoice) ? this.splitBubbles(body) : [body];
+
+        if (wantVoice && body) {
+          const vm = S.addMsg({ who: 'him', kind: 'voice', text: body, demo: S.isDemo(), tone: tp.tone });
+          pending.dataset.id = vm.id;
+          pending.style.animation = 'none';
+          const fresh = this.msgEl(vm, false);
+          fresh.style.animation = 'none';
+          pending.replaceWith(fresh);
+          if (S.cfg.autoSpeak) API.speak(body, { voice: this.voiceFor(tp.tone) });
+          return;
+        }
         const m = S.addMsg({
           who: 'him',
           kind: 'text',
@@ -3542,10 +3556,19 @@ window.Chat = (function () {
       for (let i = S.messages.length - 1; i >= 0; i--) {
         const m = S.messages[i];
         if (m.who === 'you' && m.kind === 'text') {
-          return /语音|说话|念给|用说的|发条语音/.test(m.text || '');
+          return /语音|说几句|说两句|说给我听|念给我|用说的|听听你的声音|开口|发条语音|声音/.test(m.text || '');
         }
       }
       return false;
+    },
+
+    // 把「（语音）」这类手写前缀剥掉，并标记这是语音
+    stripVoiceHint(text) {
+      let t = String(text || '').trim();
+      let isVoice = false;
+      const re = /^[（(【\[]\s*(?:语音|語音|voice|audio)[^）)】\]]{0,6}[）)】\]]\s*[:：]?\s*/i;
+      if (re.test(t)) { t = t.replace(re, '').trim(); isVoice = true; }
+      return { text: t, isVoice };
     },
 
     // 连着两条语音就强制转文字（除非她这次明确要语音）
@@ -7031,6 +7054,6 @@ window.App = (function () {
 })();
 
 </script>
-<script>window.__BUILD__="12-14 17:33";</script>
+<script>window.__BUILD__="12-14 17:44";</script>
 </body>
 </html>
